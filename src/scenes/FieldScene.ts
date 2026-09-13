@@ -6,7 +6,8 @@ import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SI
 import { MONSTERS } from '../data/monsters';
 import { isBossNpcId } from '../data/bosses';
 import { AudioManager } from '../audio/AudioManager';
-import type { FieldMapDef, TownNpc } from '../data/types';
+import { getItemShopStock, getWeaponShopStock, isShopNpc, isWeaponShopNpc } from '../data/shops';
+import type { FieldMapDef, ItemDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
 
@@ -79,12 +80,12 @@ export class FieldScene extends Phaser.Scene {
 
     const keyboard = this.input.keyboard;
     if (keyboard) {
-      keyboard.on('keydown-UP', () => this.tryMove(0, -1));
-      keyboard.on('keydown-DOWN', () => this.tryMove(0, 1));
+      keyboard.on('keydown-UP', () => (this.inShop ? this.moveShopCursor(-1) : this.tryMove(0, -1)));
+      keyboard.on('keydown-DOWN', () => (this.inShop ? this.moveShopCursor(1) : this.tryMove(0, 1)));
       keyboard.on('keydown-LEFT', () => this.tryMove(-1, 0));
       keyboard.on('keydown-RIGHT', () => this.tryMove(1, 0));
-      keyboard.on('keydown-ENTER', () => this.interact());
-      keyboard.on('keydown-SPACE', () => this.interact());
+      keyboard.on('keydown-ENTER', () => (this.inShop ? this.confirmShopMenu() : this.interact()));
+      keyboard.on('keydown-SPACE', () => (this.inShop ? this.confirmShopMenu() : this.interact()));
     }
   }
 
@@ -171,7 +172,7 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private tryMove(dx: number, dy: number): void {
-    if (this.isMoving || this.messageBox) return;
+    if (this.isMoving || this.messageBox || this.inShop) return;
     const state = GameState.instance;
     const nx = state.posX + dx;
     const ny = state.posY + dy;
@@ -285,9 +286,108 @@ export class FieldScene extends Phaser.Scene {
       const defeatKey = this.npcKey(npc);
       this.closeMessage();
       this.scene.start('Battle', { monsterId: npc.id, defeatKey });
+    } else if (this.activeNpc && isShopNpc(this.activeNpc.id, this.activeNpc.name)) {
+      // ショップNPCは挨拶台詞の最終ページを閉じたところで購入メニューを開く
+      // (旧版のeventWeaponShop()/eventShop()と同じ流れ)。
+      const npc = this.activeNpc;
+      this.closeMessage();
+      this.openShop(npc);
     } else {
       this.closeMessage();
     }
+  }
+
+  // ── ショップ ──────────────────────────────────────────────────
+  // 旧版のeventWeaponShop()/eventShop()(かう/うる/やめるのループメニュー)から
+  // 「かう」のみを移植した簡略版。誰が持つかの選択は省略し、所持数が
+  // 8個未満の最初のパーティメンバーへ自動的に入れる。「うる」は今回の
+  // スコープ外の今後の課題。
+  private inShop = false;
+  private shopStock: ItemDef[] = [];
+  private shopTexts: Phaser.GameObjects.Text[] = [];
+  private shopCursorIndex = 0;
+  private shopMessageBox?: Phaser.GameObjects.Container;
+  private shopMessageText?: Phaser.GameObjects.Text;
+
+  private openShop(npc: TownNpc): void {
+    const state = GameState.instance;
+    this.shopStock = isWeaponShopNpc(npc.id, npc.name)
+      ? getWeaponShopStock(npc.id, this.map.id, state.flags, state.gold)
+      : getItemShopStock(this.map.id, state.flags, state.gold);
+    this.inShop = true;
+    this.renderShopMenu();
+  }
+
+  private renderShopMenu(): void {
+    this.shopTexts.forEach((t) => t.destroy());
+    const { height } = this.scale;
+    const labels = [...this.shopStock.map((it) => `${it.name} (${it.price}G)`), 'やめる'];
+    const baseY = height - 20 - labels.length * 18;
+    this.shopTexts = labels.map((label, i) =>
+      this.add
+        .text(24, baseY + i * 18, (i === this.shopCursorIndex ? '▶ ' : '　') + label, {
+          fontSize: '13px',
+          color: i === this.shopCursorIndex ? '#ffe080' : '#ffffff',
+        })
+        .setScrollFactor(0)
+    );
+  }
+
+  private moveShopCursor(delta: number): void {
+    if (this.shopMessageBox) return;
+    const n = this.shopStock.length + 1;
+    this.shopCursorIndex = (this.shopCursorIndex + delta + n) % n;
+    this.renderShopMenu();
+    AudioManager.playSe(this, 'cursor');
+  }
+
+  private confirmShopMenu(): void {
+    if (this.shopMessageBox) {
+      this.closeShopMessage();
+      return;
+    }
+    AudioManager.playSe(this, 'decision');
+    if (this.shopCursorIndex >= this.shopStock.length) {
+      this.closeShop();
+      return;
+    }
+    const item = this.shopStock[this.shopCursorIndex];
+    const state = GameState.instance;
+    if (state.gold < item.price) {
+      this.showShopMessage('おかねが たりないようです。');
+      return;
+    }
+    const buyer = state.party.find((m) => m.inventory.length < 8);
+    if (!buyer) {
+      this.showShopMessage('もちものが いっぱいのようです。');
+      return;
+    }
+    state.gold -= item.price;
+    buyer.inventory.push(item.id);
+    this.showShopMessage(`${buyer.name}は ${item.name}を うけとった。`);
+  }
+
+  private showShopMessage(text: string): void {
+    const { width, height } = this.scale;
+    const bg = this.add.rectangle(width / 2, height - 45, width - 16, 70, 0x000000, 0.9).setStrokeStyle(2, 0xffffff);
+    this.shopMessageText = this.add.text(24, height - 70, text, { fontSize: '13px', color: '#ffffff', lineSpacing: 4 });
+    this.shopMessageBox = this.add.container(0, 0, [bg, this.shopMessageText]).setScrollFactor(0);
+  }
+
+  private closeShopMessage(): void {
+    this.shopMessageBox?.destroy(true);
+    this.shopMessageBox = undefined;
+    this.shopMessageText = undefined;
+    this.renderShopMenu();
+  }
+
+  private closeShop(): void {
+    this.inShop = false;
+    this.shopStock = [];
+    this.shopCursorIndex = 0;
+    this.shopTexts.forEach((t) => t.destroy());
+    this.shopTexts = [];
+    this.closeShopMessage();
   }
 
   private closeMessage(): void {

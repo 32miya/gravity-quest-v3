@@ -41,6 +41,7 @@ export interface ItemDef {
   power?: number; // weapon/armor/shield/helmet
   effect?: string; // tool/accessoryの効果種別(例: hp_recovery, str_up)
   value?: number; // toolの効果量(例: HP回復量)
+  element?: string;
   desc: string;
 }
 
