@@ -42,6 +42,25 @@ function makeGrassTexture(scene: Phaser.Scene, key: string, rnd: () => number): 
   g.destroy();
 }
 
+function makeTallGrassTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0x2c8018, 1);
+  g.fillRect(0, 0, T, T);
+  g.fillStyle(0x1c5c0c, 0.5);
+  for (let i = 0; i < 10; i++) g.fillRect(Math.floor(rnd() * T), Math.floor(rnd() * T), 1, 1);
+  g.lineStyle(1.5, 0x4cae28, 0.9);
+  for (let i = 0; i < 14; i++) {
+    const bx = 1 + rnd() * (T - 2);
+    const by = 6 + rnd() * (T - 8);
+    g.beginPath();
+    g.moveTo(bx, by + 8);
+    g.lineTo(bx + (rnd() - 0.5) * 4, by);
+    g.strokePath();
+  }
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
 function makeForestTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
   const g = scene.add.graphics();
   g.fillStyle(0x1c5c0c, 1);
@@ -225,8 +244,124 @@ function makeCarpetTexture(scene: Phaser.Scene, key: string): void {
   g.destroy();
 }
 
+function makeCastleWallTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0x8c8874, 1);
+  g.fillRect(0, 0, T, T);
+  const shades = [0x9a9684, 0x828068, 0x8e8a76];
+  for (let row = 0; row < 4; row++) {
+    const off = (row % 2) * 8;
+    for (let col = -1; col <= 2; col++) {
+      const bx = Math.max(0, col * 16 + off);
+      const bx2 = Math.min(T, col * 16 + off + 14);
+      if (bx2 <= bx) continue;
+      g.fillStyle(shades[Math.floor(rnd() * shades.length)], 1);
+      g.fillRect(bx, row * 8 + 1, bx2 - bx, 6);
+    }
+  }
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
+function makePillarTexture(scene: Phaser.Scene, key: string): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0x585858, 1);
+  g.fillRect(0, 0, T, T);
+  g.fillStyle(0xb0aa98, 1);
+  g.fillRect(T * 0.28, 0, T * 0.44, T);
+  g.fillStyle(0x8c8674, 1);
+  g.fillRect(T * 0.28, 0, T * 0.1, T);
+  g.fillStyle(0x706a58, 1);
+  g.fillRect(T * 0.2, 0, T * 0.6, T * 0.1);
+  g.fillRect(T * 0.2, T * 0.9, T * 0.6, T * 0.1);
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
+function makeTreeTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0x3c8028, 1);
+  g.fillRect(0, 0, T, T);
+  g.fillStyle(0x000000, 0.25);
+  g.fillCircle(T / 2 + 2, T * 0.6 + 2, T * 0.34);
+  g.fillStyle(0x4a2a08, 1);
+  g.fillRect(T / 2 - 2, T * 0.6, 4, T * 0.35);
+  g.fillStyle(0x1e6a0c, 1);
+  g.fillCircle(T / 2, T * 0.42, T * 0.33);
+  g.fillStyle(0x287a12, 1);
+  g.fillCircle(T / 2 - 3 + rnd() * 2, T * 0.36, T * 0.24);
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
+function makeFlowerBedTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0x2a5c18, 1);
+  g.fillRect(0, 0, T, T);
+  const petals = [0xe85878, 0xf0c020, 0xf0f0f0, 0xd868c8];
+  for (let i = 0; i < 7; i++) {
+    g.fillStyle(petals[Math.floor(rnd() * petals.length)], 1);
+    g.fillCircle(3 + rnd() * (T - 6), 3 + rnd() * (T - 6), 2.2);
+  }
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
+function makeCounterTexture(scene: Phaser.Scene, key: string): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0x8a5a2c, 1);
+  g.fillRect(0, 0, T, T);
+  g.fillStyle(0xa8763c, 1);
+  g.fillRect(0, 0, T, T * 0.3);
+  g.lineStyle(1, 0x5c3a18, 1);
+  g.strokeRect(0.5, 0.5, T - 1, T - 1);
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
+function makeDoorTexture(scene: Phaser.Scene, key: string, color: number): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0x2c2c2c, 1);
+  g.fillRect(0, 0, T, T);
+  g.fillStyle(color, 1);
+  g.fillRect(T * 0.15, T * 0.1, T * 0.7, T * 0.85);
+  g.fillStyle(0xffffff, 0.25);
+  g.fillRect(T * 0.15, T * 0.1, T * 0.7, T * 0.12);
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
+function makeStairsTexture(scene: Phaser.Scene, key: string, down: boolean): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0x605850, 1);
+  g.fillRect(0, 0, T, T);
+  const steps = 4;
+  for (let i = 0; i < steps; i++) {
+    const t = down ? i : steps - 1 - i;
+    g.fillStyle(t % 2 === 0 ? 0x847a68 : 0x746a58, 1);
+    g.fillRect(0, (T / steps) * i, T, T / steps - 1);
+  }
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
+function makeWhirlpoolTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0x1058a0, 1);
+  g.fillRect(0, 0, T, T);
+  g.lineStyle(2, 0x60c0f0, 0.8);
+  for (let r = 4; r < T / 2; r += 4) {
+    g.beginPath();
+    g.arc(T / 2, T / 2, r, rnd() * Math.PI * 2, rnd() * Math.PI * 2 + Math.PI * 1.4);
+    g.strokePath();
+  }
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
 const BUILDERS: Record<number, (scene: Phaser.Scene, key: string, rnd: () => number) => void> = {
   [TILE.GRASS]: makeGrassTexture,
+  [TILE.TALL_GRASS]: makeTallGrassTexture,
   [TILE.FOREST]: makeForestTexture,
   [TILE.MOUNTAIN]: (s, k, r) => makeMountainTexture(s, k, r, false),
   [TILE.HIGH_MOUNTAIN]: (s, k, r) => makeMountainTexture(s, k, r, true),
@@ -237,6 +372,18 @@ const BUILDERS: Record<number, (scene: Phaser.Scene, key: string, rnd: () => num
   [TILE.WALL2]: makeTownWallTexture,
   [TILE.STONE_FLOOR]: makeStoneFloorTexture,
   [TILE.CARPET]: (s, k) => makeCarpetTexture(s, k),
+  [TILE.CASTLE_WALL]: makeCastleWallTexture,
+  [TILE.PILLAR]: (s, k) => makePillarTexture(s, k),
+  [TILE.TREE]: makeTreeTexture,
+  [TILE.FLOWER_BED]: makeFlowerBedTexture,
+  [TILE.COUNTER]: (s, k) => makeCounterTexture(s, k),
+  [TILE.PURPLE_A]: (s, k) => makeDoorTexture(s, k, 0x8040a0),
+  [TILE.PURPLE_B]: (s, k) => makeDoorTexture(s, k, 0xa060c0),
+  [TILE.YELLOW]: (s, k) => makeDoorTexture(s, k, 0xd8c020),
+  [TILE.WARP]: (s, k) => makeDoorTexture(s, k, 0x40d8c0),
+  [TILE.STAIRS_DOWN]: (s, k) => makeStairsTexture(s, k, true),
+  [TILE.STAIRS_UP]: (s, k) => makeStairsTexture(s, k, false),
+  [TILE.WHIRLPOOL]: makeWhirlpoolTexture,
 };
 
 /** BootSceneから一度だけ呼び、対応する全タイルIDにつきVARIANTS枚のテクスチャを焼く */

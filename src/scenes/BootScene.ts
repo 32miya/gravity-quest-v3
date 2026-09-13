@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
 import { generateTileTextures } from '../render/TileTextures';
+import { MapRegistry } from '../data/MapRegistry';
+import type { RawMapFile } from '../data/types';
 
 // 起動時に一度だけ実行し、このプロトタイプで使うテクスチャを生成する。
 // マップチップ(草原/森/山/高山/溶岩/水/砂漠)は旧版のdrawProceduralTile()を
@@ -26,7 +28,20 @@ export class BootScene extends Phaser.Scene {
   preload(): void {
     this.load.image('npc_elder', 'assets/images/npc_elder.png');
     this.load.image('npc_guard', 'assets/images/npc_guard.png');
+    this.load.image('npc_man', 'assets/images/npc_man.png');
+    this.load.image('npc_woman', 'assets/images/npc_woman.png');
+    this.load.image('npc_child', 'assets/images/npc_child.png');
+    this.load.image('npc_town', 'assets/images/npc_town.png');
+    this.load.image('npc_merchant', 'assets/images/npc_merchant.png');
+    this.load.image('npc_king', 'assets/images/npc_king.png');
+    this.load.image('npc_innkeeper', 'assets/images/npc_innkeeper.png');
+    this.load.image('npc_town_woman', 'assets/images/npc_town_woman.png');
     this.load.image('monster_slime', 'assets/images/monster_slime.png');
+
+    // 旧版を実機起動しCDN取得+手続き生成+maps_override.js適用まで完了させた
+    // 最終状態のexternalMapDataをダンプ・変換した本物のマップデータ(184枚中172枚。
+    // 45x405/405x45の大海原パディング用12枚はNPC/出口が0件のため今回は対象外)。
+    this.load.json('maps', 'data/maps.json');
   }
 
   create(): void {
@@ -35,8 +50,37 @@ export class BootScene extends Phaser.Scene {
     this.makeSolidTexture('tile_wall', 0x555555); // まだチップ未移植のタイル(壁等)の代用
     this.makeHeroTexture('player', 0xee8833); // 勇者(職業=戦士系の色)。旧版フォールバック準拠
     this.makeSolidTexture('npc', 0x50c878); // 未対応NPC種別用の代用(将来の種別追加時のフォールバック)
+    this.makeChestTexture('obj_chest');
+    this.makeDecoTexture('obj_deco');
+
+    MapRegistry.setRawData(this.cache.json.get('maps') as RawMapFile);
 
     this.scene.start('Title');
+  }
+
+  // 宝箱(obj_chest_*)用の簡易マーカー。旧版の細かい種別ごとの画像は未移植。
+  private makeChestTexture(key: string, size = 32): void {
+    const g = this.add.graphics();
+    g.fillStyle(0x8a5a2c, 1);
+    g.fillRect(size * 0.2, size * 0.4, size * 0.6, size * 0.45);
+    g.fillStyle(0xd8b840, 1);
+    g.fillRect(size * 0.2, size * 0.38, size * 0.6, size * 0.12);
+    g.lineStyle(1, 0x4a2c10, 1);
+    g.strokeRect(size * 0.2, size * 0.4, size * 0.6, size * 0.45);
+    g.generateTexture(key, size, size);
+    g.destroy();
+  }
+
+  // 装飾物(deco_*/obj_deco_*/家具等)用の簡易マーカー。
+  // 見た目の再現より「そこに何かがあり通行不可」であることの可視化を優先。
+  private makeDecoTexture(key: string, size = 32): void {
+    const g = this.add.graphics();
+    g.fillStyle(0x6a7a5a, 1);
+    g.fillCircle(size / 2, size * 0.6, size * 0.28);
+    g.lineStyle(1, 0x3c4630, 0.8);
+    g.strokeCircle(size / 2, size * 0.6, size * 0.28);
+    g.generateTexture(key, size, size);
+    g.destroy();
   }
 
   // 旧版のパーティ描画フォールバック(丸頭+胴体+リーダー★)を移植した勇者テクスチャ。

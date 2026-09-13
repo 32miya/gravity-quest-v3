@@ -27,8 +27,9 @@ export class GameState {
     this.gold = 50;
     this.exp = 0;
     this.flags = {};
-    this.currentMapId = 'town_enishia';
-    this.posX = 5;
-    this.posY = 7;
+    // 旧版のrespawnPosデフォルト(map_town_01の(10,18))と同じ初期位置。
+    this.currentMapId = 'map_town_01';
+    this.posX = 10;
+    this.posY = 18;
   }
 }

@@ -1,17 +1,28 @@
 import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
-import { TOWN_ENISHIA } from '../data/maps';
-import { SOLID_TILE_IDS, TILE } from '../data/tileIds';
+import { MapRegistry } from '../data/MapRegistry';
+import { isSolidTile } from '../data/tileIds';
 import { hasTileTexture, pickTileVariant, tileTextureKey } from '../render/TileTextures';
 import type { FieldMapDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
+
+interface FieldSceneInitData {
+  mapId?: string;
+  x?: number;
+  y?: number;
+}
 
 // 旧版のdrawMap()は「移動先へ即座にpartyData.pos.x/yを書き換え、
 // 描画は瞬間移動したものをそのまま表示する」設計で、これが
 // カクカクした見た目の一因になっていた。
 // ここではPhaserのTweenで見た目上の移動を滑らかに補間しつつ、
 // ロジック上の現在地(GameState)は移動完了時にのみ確定させる。
+//
+// マップは public/data/maps.json (旧版を実機起動して取得した本物の
+// マップデータ)をMapRegistry経由で参照する。1枚のプロトタイプ用サンプル
+// マップだけを表示していた縦切り版と異なり、実際のマップは町で最大72x56
+// マスあるため、カメラをプレイヤー追従にして画面外の描画コストを避ける。
 export class FieldScene extends Phaser.Scene {
   private map!: FieldMapDef;
   private player!: Phaser.GameObjects.Sprite;
@@ -23,9 +34,26 @@ export class FieldScene extends Phaser.Scene {
     super('Field');
   }
 
+  init(data: FieldSceneInitData): void {
+    const state = GameState.instance;
+    if (data.mapId) state.currentMapId = data.mapId;
+    if (typeof data.x === 'number') state.posX = data.x;
+    if (typeof data.y === 'number') state.posY = data.y;
+  }
+
   create(): void {
     const state = GameState.instance;
-    this.map = TOWN_ENISHIA; // 縦切りプロトタイプでは町1つのみ対応
+    const found = MapRegistry.get(state.currentMapId);
+    if (!found) {
+      // 旧版のCDN取得失敗時と同様、未知のマップIDでは進行不能になるため
+      // 城下町エニシアへフォールバックする。
+      console.warn(`[Field] マップが見つかりません: ${state.currentMapId} → map_town_01へフォールバック`);
+      state.currentMapId = 'map_town_01';
+      state.posX = 10;
+      state.posY = 18;
+    }
+    this.map = MapRegistry.get(state.currentMapId)!;
+    state.currentMapId = this.map.id; // エイリアス解決後の正規IDに揃える
 
     this.drawMapTiles();
     this.drawNpcs();
@@ -36,7 +64,14 @@ export class FieldScene extends Phaser.Scene {
       'player'
     );
 
-    this.add.text(8, 8, this.map.name, { fontSize: '14px', color: '#ffffff', backgroundColor: '#000000aa', padding: { x: 6, y: 3 } });
+    const mapPxW = this.map.widthTiles * TILE_PX;
+    const mapPxH = this.map.heightTiles * TILE_PX;
+    this.cameras.main.setBounds(0, 0, mapPxW, mapPxH);
+    this.cameras.main.startFollow(this.player, true, 0.18, 0.18);
+
+    this.add
+      .text(8, 8, this.map.name, { fontSize: '14px', color: '#ffffff', backgroundColor: '#000000aa', padding: { x: 6, y: 3 } })
+      .setScrollFactor(0);
 
     const keyboard = this.input.keyboard;
     if (keyboard) {
@@ -50,7 +85,7 @@ export class FieldScene extends Phaser.Scene {
   }
 
   // 旧版のdrawProceduralTile()から移植したタイルチップを、タイルIDに応じて配置する。
-  // 対応する専用テクスチャが無いタイルID(壁など)は単色プレースホルダーで代用する。
+  // 対応する専用テクスチャが無いタイルIDは単色プレースホルダーで代用する。
   private drawMapTiles(): void {
     for (let y = 0; y < this.map.heightTiles; y++) {
       for (let x = 0; x < this.map.widthTiles; x++) {
@@ -61,18 +96,39 @@ export class FieldScene extends Phaser.Scene {
           const key = tileTextureKey(tileId, pickTileVariant(x, y));
           this.add.image(px, py, key);
         } else {
-          // 壁・建物など、まだ本物のチップを移植していないタイルは単色で代用
           this.add.image(px, py, 'tile_wall');
         }
       }
     }
   }
 
-  // NPCのid(npc_elder/npc_guard)から、旧版のローカルスプライト画像を移植した
-  // 本物のキャラクターテクスチャを引く。未対応の種別は単色プレースホルダーへ。
+  // NPCのidから見た目のテクスチャキーを決める。
+  // 旧版はnpc.idの部分文字列マッチによる巨大なディスパッチ(drawAnimatedNpcSprite等)で
+  // 種別ごとの実素材を出し分けていたが、ここではよく使われる主要な種別のみを
+  // 本物のローカル素材にマッピングし、残りは宝箱/装飾/汎用NPCの簡易マーカーで代用する。
   private npcTextureKey(npc: TownNpc): string {
-    if (this.textures.exists(npc.id)) return npc.id;
-    return 'npc';
+    const id = npc.id.toLowerCase();
+    if (this.textures.exists(npc.id)) return npc.id; // npc_elder/npc_guard等、id自体がキーと一致
+    if (id.includes('chest')) return 'obj_chest';
+    if (
+      id.startsWith('deco_') ||
+      id.startsWith('obj_deco_') ||
+      id === 'obj_counter' ||
+      id === 'obj_bed' ||
+      id.startsWith('obj_bookshelf')
+    ) {
+      return 'obj_deco';
+    }
+    if (id.includes('king')) return 'npc_king';
+    if (id.includes('guard') || id.includes('soldier')) return 'npc_guard';
+    if (id.includes('elder')) return 'npc_elder';
+    if (id.includes('priest') || id.includes('sage')) return 'npc_elder';
+    if (id.includes('merchant') || id.includes('shop')) return 'npc_merchant';
+    if (id.includes('inn')) return 'npc_innkeeper';
+    if (id.includes('child')) return 'npc_child';
+    if (id.includes('woman')) return 'npc_woman';
+    if (id.includes('man')) return 'npc_man';
+    return 'npc_town';
   }
 
   private drawNpcs(): void {
@@ -89,7 +145,11 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private isSolid(x: number, y: number): boolean {
-    return SOLID_TILE_IDS.has(this.map.tiles[y][x]);
+    return isSolidTile(this.map.tiles[y][x], this.map.id);
+  }
+
+  private findExit(x: number, y: number) {
+    return this.map.exits.find((e) => e.tileX === x && e.tileY === y);
   }
 
   private tryMove(dx: number, dy: number): void {
@@ -112,18 +172,28 @@ export class FieldScene extends Phaser.Scene {
         state.posX = nx;
         state.posY = ny;
         this.isMoving = false;
-        this.checkEncounter(nx, ny);
+
+        const exit = this.findExit(nx, ny);
+        if (exit) {
+          this.scene.start('Field', { mapId: exit.toMap, x: exit.toX, y: exit.toY });
+          return;
+        }
+        this.checkEncounter();
       },
     });
   }
 
-  private checkEncounter(x: number, y: number): void {
-    // タール草の上を歩いたときだけ遭遇判定を行う
-    if (this.map.tiles[y][x] !== TILE.TALL_GRASS) return;
+  private checkEncounter(): void {
+    // 旧版はconvertMapData()で「安全なマップ(町/村/市場/城/祠等)」はencounters=[]、
+    // それ以外(フィールド/ダンジョン等)はモンスタープールを持たせていた。
+    // ここではタイル種別ではなく、そのマップ自体が「非安全(エンカウントあり)」かで判定する。
+    if (this.map.encounterMonsterIds.length === 0) return;
     this.stepsSinceEncounter++;
     if (this.stepsSinceEncounter >= 3 && Math.random() < 0.5) {
       this.stepsSinceEncounter = 0;
-      this.scene.start('Battle', { monsterId: this.map.encounterMonsterIds[0] });
+      // モンスター図鑑はまだスライムのみ移植済みのため、実際の出現IDに関わらず
+      // スライムを出す(モンスターDBの本格移植は別スコープの今後の課題)。
+      this.scene.start('Battle', { monsterId: 'slime' });
     }
   }
 
@@ -143,14 +213,15 @@ export class FieldScene extends Phaser.Scene {
   private showMessage(npc: TownNpc): void {
     const { width, height } = this.scale;
     const boxHeight = 70;
-    const bg = this.add.rectangle(width / 2, height - boxHeight / 2 - 8, width - 16, boxHeight, 0x000000, 0.85)
+    const bg = this.add
+      .rectangle(width / 2, height - boxHeight / 2 - 8, width - 16, boxHeight, 0x000000, 0.85)
       .setStrokeStyle(2, 0xffffff);
     const text = this.add.text(24, height - boxHeight - 8 + 10, `【${npc.name}】\n${npc.message}`, {
       fontSize: '13px',
       color: '#ffffff',
       lineSpacing: 4,
     });
-    this.messageBox = this.add.container(0, 0, [bg, text]);
+    this.messageBox = this.add.container(0, 0, [bg, text]).setScrollFactor(0);
   }
 
   private closeMessage(): void {

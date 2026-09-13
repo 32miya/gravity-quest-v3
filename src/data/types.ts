@@ -32,10 +32,19 @@ export interface TownNpc {
   message: string;
 }
 
+export interface MapExit {
+  tileX: number;
+  tileY: number;
+  toMap: string;
+  toX: number;
+  toY: number;
+}
+
 // フィールド上の1マップ分のデータ。旧版の externalMapData[mapId] に相当。
 // tiles は旧版と同じタイルID体系(src/data/tileIds.ts参照)を使う。
-// これにより将来、旧版の81枚のフィールドマップのタイルID配列を
-// そのままコピーしてここへ移植できる。
+// public/data/maps.json は旧版を実際にPlaywrightで起動し、CDN取得+
+// 手続き生成+maps_override.js適用まで完了した最終状態のexternalMapDataを
+// そのままダンプ・変換したもの(本物のマップデータそのもの)。
 export interface FieldMapDef {
   id: string;
   name: string;
@@ -43,8 +52,22 @@ export interface FieldMapDef {
   heightTiles: number;
   tiles: number[][]; // [y][x] = タイルID
   npcs: TownNpc[];
+  exits: MapExit[];
   encounterMonsterIds: string[];
 }
+
+// public/data/maps.json の生スキーマ(Python変換スクリプトの出力形式)
+export interface RawMapEntry {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  tiles: number[][];
+  npcs: { id: string; name: string; tileX: number; tileY: number }[];
+  exits: { tileX: number; tileY: number; toMap: string; toX: number; toY: number }[];
+  encounters: string[];
+}
+export type RawMapFile = Record<string, RawMapEntry>;
 
 export interface GameFlags {
   [key: string]: boolean | number | undefined;
