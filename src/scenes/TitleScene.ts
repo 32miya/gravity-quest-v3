@@ -48,6 +48,9 @@ export class TitleScene extends Phaser.Scene {
 
     const keyboard = this.input.keyboard;
     if (keyboard) {
+      // ゲームオーバーでタイトルに戻るたびcreate()が呼ばれるため、以前の登録を
+      // 消さずにonすると入力が二重に処理されてしまう。毎回removeAllListenersする。
+      keyboard.removeAllListeners();
       keyboard.on('keydown-UP', () => this.moveCursor(-1));
       keyboard.on('keydown-DOWN', () => this.moveCursor(1));
       keyboard.on('keydown-ENTER', () => this.confirm());

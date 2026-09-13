@@ -134,6 +134,10 @@ export class BattleScene extends Phaser.Scene {
 
     const keyboard = this.input.keyboard;
     if (keyboard) {
+      // create()はシーンを再開するたびに呼ばれるため、以前の登録を消さずにonすると
+      // 戦闘を繰り返すたびにキー入力が二重・三重に処理されてしまう(Phaserの
+      // シーンインスタンスは使い回されるため)。毎回removeAllListenersしてから登録する。
+      keyboard.removeAllListeners();
       keyboard.on('keydown-UP', () => this.moveCursor(-1));
       keyboard.on('keydown-DOWN', () => this.moveCursor(1));
       keyboard.on('keydown-ENTER', () => this.confirmMenu());

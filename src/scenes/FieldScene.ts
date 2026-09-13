@@ -15,7 +15,7 @@ import { isChestNpc, resolveChestReward } from '../data/chests';
 import { SPELLS } from '../data/spells';
 import { effectiveAtk, effectiveDef } from '../battle/stats';
 import { reqExpForLevel } from '../data/growth';
-import { checkSQ10Unlock, SUBSTORIES } from '../data/substories';
+import { checkSQ10Unlock, handleStoryChest, handleStoryNpcTalk, isStoryChestNpc, SUBSTORIES } from '../data/substories';
 import type { EquipmentSlots, FieldMapDef, ItemDef, PartyMember, SpellDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
@@ -60,6 +60,41 @@ export class FieldScene extends Phaser.Scene {
     if (data.mapId) state.currentMapId = data.mapId;
     if (typeof data.x === 'number') state.posX = data.x;
     if (typeof data.y === 'number') state.posY = data.y;
+    // PhaserはシーンをキーごとにインスタンスIDし直さず使い回すため、init()で
+    // 明示的にリセットしない限り、会話中/ショップ中/装備メニュー中などの
+    // UI状態が次回のcreate()に残ってしまう(例えば会話ボックスを開いたまま
+    // 他マップへ強制遷移した場合、次のマップで古いNPCの会話が復活する)。
+    // GameObject自体はPhaserのシーンシャットダウンで破棄されるが、それを指す
+    // このシーンのフィールドは明示的にクリアする必要がある。
+    this.isMoving = false;
+    this.stepsSinceEncounter = 0;
+    this.activeNpc = undefined;
+    this.activeNpcMessages = [];
+    this.activeMessagePage = 0;
+    this.onMessageClose = undefined;
+    this.messageBox = undefined;
+    this.messageText = undefined;
+    this.messageBg = undefined;
+    this.inShop = false;
+    this.shopNpc = undefined;
+    this.shopMode = 'top';
+    this.shopStock = [];
+    this.sellList = [];
+    this.shopCursorIndex = 0;
+    this.shopMessageBox = undefined;
+    this.shopMessageText = undefined;
+    this.shopTexts = [];
+    this.listMenuOpen = false;
+    this.listMenuLabels = [];
+    this.listMenuCursor = 0;
+    this.listMenuOnSelect = undefined;
+    this.listMenuTexts = [];
+    this.equipMenuOpen = false;
+    this.equipStage = 'member';
+    this.equipMemberIndex = 0;
+    this.equipItemIndex = 0;
+    this.equipResultBox = undefined;
+    this.equipTexts = [];
   }
 
   create(): void {
@@ -106,6 +141,10 @@ export class FieldScene extends Phaser.Scene {
 
     const keyboard = this.input.keyboard;
     if (keyboard) {
+      // create()はマップ移動のたびに毎回呼ばれるため、以前の登録を消さずにonすると
+      // 移動を繰り返すたびにキー入力が二重・三重に処理されてしまう(Phaserの
+      // シーンインスタンスは使い回されるため)。毎回removeAllListenersしてから登録する。
+      keyboard.removeAllListeners();
       keyboard.on(
         'keydown-UP',
         () => (this.listMenuOpen ? this.moveListMenu(-1) : this.inShop ? this.moveShopCursor(-1) : this.equipMenuOpen ? this.moveEquipCursor(-1) : this.tryMove(0, -1))
@@ -283,6 +322,14 @@ export class FieldScene extends Phaser.Scene {
     AudioManager.playSe(this, 'decision');
     // 宝箱・宿屋は旧版のcheckAction()と同じく、NPCの定型セリフを介さず
     // 直接その場で処理する(宝箱は開封演出のみ、宿屋は動的な料金メッセージのため)。
+    if (isStoryChestNpc(target.id)) {
+      // サブクエスト専用の宝箱(封印の鍵/断章)は通常の抽選を経ず直接進行する。
+      const key = this.npcKey(target);
+      const messages = handleStoryChest(target.id);
+      state.markNpcDefeated(key);
+      this.showPlainMessage(messages);
+      return;
+    }
     if (isChestNpc(target.id)) {
       this.openChest(target);
       return;
@@ -512,6 +559,13 @@ export class FieldScene extends Phaser.Scene {
       const npc = this.activeNpc;
       this.closeMessage();
       this.openShop(npc);
+    } else if (this.activeNpc) {
+      // それ以外の物語NPCは、挨拶を閉じたところでサブクエストの開始/進行/完了を
+      // 判定する(該当しないNPCではhandleStoryNpcTalkは何もせずnullを返す)。
+      const npc = this.activeNpc;
+      this.closeMessage();
+      const extra = handleStoryNpcTalk(npc.id);
+      if (extra && extra.length > 0) this.showPlainMessage(extra);
     } else {
       this.closeMessage();
     }
