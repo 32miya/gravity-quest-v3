@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { generateTileTextures } from '../render/TileTextures';
+import { buildTileAtlas, generateTileTextures } from '../render/TileTextures';
 import { MapRegistry } from '../data/MapRegistry';
 import { MONSTERS } from '../data/monsters';
 import type { RawMapFile } from '../data/types';
@@ -55,6 +55,7 @@ export class BootScene extends Phaser.Scene {
 
   create(): void {
     generateTileTextures(this);
+    buildTileAtlas(this); // 大きな実マップ(町72x56等)をTilemap1オブジェクトで描画するための下準備
 
     this.makeSolidTexture('tile_wall', 0x555555); // まだチップ未移植のタイル(壁等)の代用
     this.makeHeroTexture('player', 0xee8833); // 勇者(職業=戦士系の色)。旧版フォールバック準拠

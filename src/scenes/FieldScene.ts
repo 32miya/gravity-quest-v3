@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
 import { MapRegistry } from '../data/MapRegistry';
 import { isSolidTile } from '../data/tileIds';
-import { hasTileTexture, pickTileVariant, tileTextureKey } from '../render/TileTextures';
+import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE } from '../render/TileTextures';
 import { MONSTERS } from '../data/monsters';
 import type { FieldMapDef, TownNpc } from '../data/types';
 
@@ -85,22 +85,24 @@ export class FieldScene extends Phaser.Scene {
     }
   }
 
-  // 旧版のdrawProceduralTile()から移植したタイルチップを、タイルIDに応じて配置する。
-  // 対応する専用テクスチャが無いタイルIDは単色プレースホルダーで代用する。
+  // 旧版のdrawProceduralTile()から移植したタイルチップを、1枚のTilemapLayerとして描画する。
+  // (以前はマス数分のImage GameObjectを個別生成しており、町72x56=4032マス等の
+  // 大きな実マップで顕著な描画/更新コストになっていた。Tilemapなら
+  // GameObject1個で済み、画面外のカリングもPhaser側に任せられる)
   private drawMapTiles(): void {
-    for (let y = 0; y < this.map.heightTiles; y++) {
-      for (let x = 0; x < this.map.widthTiles; x++) {
-        const tileId = this.map.tiles[y][x];
-        const px = x * TILE_PX + TILE_PX / 2;
-        const py = y * TILE_PX + TILE_PX / 2;
-        if (hasTileTexture(tileId)) {
-          const key = tileTextureKey(tileId, pickTileVariant(x, y));
-          this.add.image(px, py, key);
-        } else {
-          this.add.image(px, py, 'tile_wall');
-        }
+    const w = this.map.widthTiles;
+    const h = this.map.heightTiles;
+    const data: number[][] = [];
+    for (let y = 0; y < h; y++) {
+      const row: number[] = [];
+      for (let x = 0; x < w; x++) {
+        row.push(getAtlasFrameIndex(this.map.tiles[y][x], pickTileVariant(x, y)));
       }
+      data.push(row);
     }
+    const tilemap = this.make.tilemap({ data, tileWidth: TILE_ATLAS_TILE_SIZE, tileHeight: TILE_ATLAS_TILE_SIZE });
+    const tileset = tilemap.addTilesetImage('chips', TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE, TILE_ATLAS_TILE_SIZE);
+    if (tileset) tilemap.createLayer(0, tileset, 0, 0);
   }
 
   // NPCのidから見た目のテクスチャキーを決める。

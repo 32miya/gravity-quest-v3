@@ -408,3 +408,69 @@ export function pickTileVariant(x: number, y: number): number {
 export function hasTileTexture(tileId: number): boolean {
   return tileId in BUILDERS;
 }
+
+// ── タイルセットアトラス ──────────────────────────────────────────
+// 旧FieldSceneは1マスごとに個別のImage GameObjectを生成していたため、
+// 町(72x56=4032マス)等の大きな実マップで数千個のオブジェクトが常時生成され、
+// 描画・更新コストが無視できなかった。ここでは焼き上げ済みの各タイル
+// テクスチャを1枚のキャンバスへ敷き詰めてPhaser.Tilemapsのタイルセットとして
+// 登録し、FieldSceneはGameObject1個(TilemapLayer)だけで全マスを描画できる
+// ようにする(画面外のカリングもPhaser側に任せられる)。
+const ATLAS_COLS = 8;
+export const TILE_ATLAS_KEY = 'tile_atlas';
+export const TILE_ATLAS_TILE_SIZE = T;
+
+let frameIndexByTileVariant: Map<string, number> | null = null;
+let unknownTileFrameIndex = 0;
+
+function makeUnknownTileTexture(scene: Phaser.Scene, key: string): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0x555555, 1);
+  g.fillRect(0, 0, T, T);
+  g.lineStyle(2, 0x000000, 0.35);
+  g.strokeRect(1, 1, T - 2, T - 2);
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
+/**
+ * generateTileTextures()の後、BootSceneから一度だけ呼ぶ。
+ * 焼き上げ済みの全タイルテクスチャ(+未対応タイルID用の代用フレーム)を
+ * 1枚のCanvasTextureへ敷き詰め、Tilemap用のタイルセット画像を作る。
+ */
+export function buildTileAtlas(scene: Phaser.Scene): void {
+  const ids = Object.keys(BUILDERS)
+    .map(Number)
+    .sort((a, b) => a - b);
+  const frames: { tileId: number; variant: number }[] = [];
+  ids.forEach((id) => {
+    for (let v = 0; v < VARIANTS; v++) frames.push({ tileId: id, variant: v });
+  });
+
+  const unknownKey = '__unknown_tile__';
+  makeUnknownTileTexture(scene, unknownKey);
+  unknownTileFrameIndex = frames.length;
+  const allKeys = frames.map((f) => tileTextureKey(f.tileId, f.variant)).concat(unknownKey);
+
+  const cols = ATLAS_COLS;
+  const rows = Math.ceil(allKeys.length / cols);
+  const canvasTex = scene.textures.createCanvas(TILE_ATLAS_KEY, cols * T, rows * T);
+  if (!canvasTex) throw new Error('タイルセットアトラス用のCanvasTexture生成に失敗しました');
+  const ctx = canvasTex.getContext();
+  allKeys.forEach((srcKey, i) => {
+    const src = scene.textures.get(srcKey).getSourceImage() as HTMLCanvasElement | HTMLImageElement;
+    const cx = (i % cols) * T;
+    const cy = Math.floor(i / cols) * T;
+    ctx.drawImage(src, cx, cy);
+  });
+  canvasTex.refresh();
+
+  frameIndexByTileVariant = new Map();
+  frames.forEach((f, i) => frameIndexByTileVariant!.set(`${f.tileId}_${f.variant}`, i));
+}
+
+/** タイルID+バリエーションから、タイルセットアトラス内のフレーム番号(Tilemap用インデックス)を引く */
+export function getAtlasFrameIndex(tileId: number, variant: number): number {
+  if (!frameIndexByTileVariant) return 0;
+  return frameIndexByTileVariant.get(`${tileId}_${variant}`) ?? unknownTileFrameIndex;
+}
