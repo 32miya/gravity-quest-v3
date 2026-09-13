@@ -15,7 +15,16 @@ import { isChestNpc, resolveChestReward } from '../data/chests';
 import { SPELLS } from '../data/spells';
 import { effectiveAtk, effectiveDef } from '../battle/stats';
 import { reqExpForLevel } from '../data/growth';
-import { checkSQ10Unlock, handleStoryChest, handleStoryNpcTalk, isStoryChestNpc, SUBSTORIES } from '../data/substories';
+import {
+  checkSQ10Unlock,
+  handleStoryChest,
+  handleStoryNpcTalk,
+  isDynamicStoryNpc,
+  isStoryChestNpc,
+  narrateDarkGeneralGate,
+  narrateDynamicStoryNpc,
+  SUBSTORIES,
+} from '../data/substories';
 import type { EquipmentSlots, FieldMapDef, ItemDef, PartyMember, SpellDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
@@ -325,9 +334,27 @@ export class FieldScene extends Phaser.Scene {
     if (isStoryChestNpc(target.id)) {
       // サブクエスト専用の宝箱(封印の鍵/断章)は通常の抽選を経ず直接進行する。
       const key = this.npcKey(target);
-      const messages = handleStoryChest(target.id);
-      state.markNpcDefeated(key);
-      this.showPlainMessage(messages);
+      const result = handleStoryChest(target.id);
+      if (result.consumed) state.markNpcDefeated(key);
+      this.showPlainMessage(result.messages);
+      return;
+    }
+    if (isDynamicStoryNpc(target.id)) {
+      // 条件によって台詞が大きく変わるNPCは、静的な会話データを介さず
+      // 実際の分岐ロジック(src/data/substories.ts)から直接メッセージを得る。
+      this.showPlainMessage(narrateDynamicStoryNpc(target.id));
+      return;
+    }
+    if (target.id === 'boss_dark_general') {
+      const gate = narrateDarkGeneralGate();
+      if (!gate.canFight) {
+        this.showPlainMessage(gate.messages);
+        return;
+      }
+      const key = this.npcKey(target);
+      this.showPlainMessage(gate.messages, () => {
+        this.scene.start('Battle', { monsterId: 'boss_dark_general', defeatKey: key });
+      });
       return;
     }
     if (isChestNpc(target.id)) {

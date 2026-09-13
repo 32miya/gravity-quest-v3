@@ -17,6 +17,11 @@ import type { MonsterDef } from './types';
 //   される既存の実素材を流用した: boss_maou(表示名「グラ王」)は
 //   public/assets/monsters/king_gura.pngを、npc_hidden_boss(神竜)は
 //   public/assets/monsters/ancient_dragon.pngを、そのままボス画像として使う。
+// - boss_dragon_spirit(竜霊グラドス): 旧版はこの敵にも専用画像の割当がなく、
+//   フィールド上ではpriest/oldMan画像に紫色のフィルターをかけて代用していた
+//   (executeBattle実行時の戦闘画像も未割当)。同じく捏造を避け、劇中で
+//   「竜」の姿として扱われる既存の実素材public/assets/monsters/red_dragon.png
+//   をそのままボス画像として流用する。
 export const BOSSES: Record<string, MonsterDef> = {
   "boss_ancient_guardian": { id: "boss_ancient_guardian", name: "古代の守護者", maxHp: 2500, atk: 240, def: 180, exp: 20000, gold: 11000, traits: ["boss", "high_defense", "status_immunity", "two_actions"] },
   "boss_archmage": { id: "boss_archmage", name: "魔法王アルカノス", maxHp: 2200, atk: 215, def: 130, exp: 32000, gold: 15000, traits: ["boss", "two_actions", "magic_immunity"] },
@@ -30,6 +35,7 @@ export const BOSSES: Record<string, MonsterDef> = {
   "boss_dc_warden_upper_r": { id: "boss_dc_warden_upper_r", name: "死霊王ネクロル", maxHp: 1900, atk: 230, def: 160, exp: 12000, gold: 7000, traits: ["boss", "dark_element", "undead", "two_actions", "weak_light"] },
   "boss_demon_avatar": { id: "boss_demon_avatar", name: "魔王の化身", maxHp: 2600, atk: 235, def: 160, exp: 38000, gold: 18000, traits: ["boss", "dark_element", "status_immunity", "two_actions"] },
   "boss_desert_mummy": { id: "boss_desert_mummy", name: "砂漠のミイラ王", maxHp: 1300, atk: 175, def: 120, exp: 10000, gold: 6500, traits: ["boss", "undead", "status_attack", "weak_fire"] },
+  "boss_dragon_spirit": { id: "boss_dragon_spirit", name: "竜霊グラドス", maxHp: 3500, atk: 180, def: 110, exp: 25000, gold: 5000, traits: ["boss", "fire_element", "status_immunity"] },
   "boss_dungeon": { id: "boss_dungeon", name: "元・王宮騎士の英霊", maxHp: 280, atk: 32, def: 16, exp: 500, gold: 300, traits: ["boss"] },
   "boss_dungeon_lord": { id: "boss_dungeon_lord", name: "迷宮の覇者", maxHp: 1700, atk: 195, def: 145, exp: 13000, gold: 7500, traits: ["boss", "all_element_resist", "two_actions"] },
   "boss_ice_dragon": { id: "boss_ice_dragon", name: "氷竜アイスフロスト", maxHp: 1600, atk: 190, def: 130, exp: 12000, gold: 6000, traits: ["boss", "ice_element", "breath", "two_actions"] },
@@ -92,6 +98,7 @@ export const BOSS_DEFEAT_FLAG: Record<string, string> = {
   boss_dc_warden_upper_r: 'flag_dc_warden_ur_cleared',
   boss_demon_avatar: 'flag_demon_avatar_cleared',
   boss_desert_mummy: 'flag_desert_mummy_cleared',
+  boss_dragon_spirit: 'flag_dragon_spirit_cleared',
   boss_dungeon: 'flag_dungeon_cleared',
   boss_dungeon_lord: 'flag_dungeon_lord_cleared',
   boss_ice_dragon: 'flag_ice_dragon_cleared',

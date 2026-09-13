@@ -271,18 +271,39 @@ export function grantSQReward(sqId: string): string[] {
 // 旧版のcheckAction()内、特定ボスの撃破に直結していたサブクエスト進行呼び出しを
 // 移植したもの。NPC対話を介する開始/中間段階は下記handleStoryNpcTalk()で
 // 別途扱う(実在するNPCの実対話テキストが確認できたものだけを移植している)。
+function giveScale(itemId: string, flavorText: string, toStep: number, messages: string[]): void {
+  const state = GameState.instance;
+  if (state.getSQ('sq_04') < 1 || state.isSQDone('sq_04')) return;
+  if (state.party.some((m) => m.inventory.includes(itemId))) return;
+  const target = state.party.find((m) => m.inventory.length < 8) ?? state.party[0];
+  if (target.inventory.length >= 8) return;
+  target.inventory.push(itemId);
+  state.advanceSQ('sq_04', toStep);
+  messages.push(flavorText);
+}
+
 export function handleBossVictorySQ(monsterId: string): string[] {
   const state = GameState.instance;
   const messages: string[] = [];
-  if (monsterId === 'boss_sky' && !state.isSQDone('sq_01')) {
-    state.advanceSQ('sq_01', 2);
-    messages.push(...grantSQReward('sq_01'));
+
+  if (monsterId === 'boss_sky') {
+    if (!state.isSQDone('sq_01')) {
+      state.advanceSQ('sq_01', 2);
+      messages.push(...grantSQReward('sq_01'));
+    }
+    giveScale('dragon_scale_blue', '天空の頂に 蒼く 輝く 鱗が 残されていた……\n蒼竜の鱗 を てにいれた！', 3, messages);
   } else if (monsterId === 'boss_desert_killer') {
     // 大富豪カリバン救出(既存のSUBQUEST_BATTLES.npc_sub_richman)はsq_02の第2段階に相当する。
     state.advanceSQ('sq_02', 2);
-  } else if (monsterId === 'boss_dungeon' && !state.isSQDone('sq_02')) {
-    state.advanceSQ('sq_02', 3);
-    messages.push(...grantSQReward('sq_02'));
+  } else if (monsterId === 'boss_dungeon') {
+    // 洞窟制覇で船を得る(旧版は港町の船乗りとの会話を介するが、実質この討伐が
+    // 唯一のゲートのためv3ではここで直接has_shipを立てる)。
+    state.flags.has_ship = true;
+    if (!state.isSQDone('sq_02')) {
+      state.advanceSQ('sq_02', 3);
+      messages.push(...grantSQReward('sq_02'));
+    }
+    giveScale('dragon_scale_red', '洞窟の 深部に 赤く 輝く 鱗が 残されていた……\n赤竜の鱗 を てにいれた！', 2, messages);
   } else if (monsterId === 'boss_pirate_king') {
     state.startSQ('sq_03');
   } else if (monsterId === 'boss_zarmo_lich') {
@@ -293,6 +314,9 @@ export function handleBossVictorySQ(monsterId: string): string[] {
     state.advanceSQ('sq_12', 3);
   } else if (monsterId === 'boss_desert_mummy') {
     state.advanceSQ('sq_13', 2);
+  } else if (monsterId === 'boss_dark_general') {
+    state.advanceSQ('sq_07', 4);
+    messages.push(...grantSQReward('sq_07'));
   }
   checkSQ10Unlock();
   return messages;
@@ -385,6 +409,196 @@ export function handleStoryNpcTalk(npcId: string): string[] | null {
   }
 }
 
+// ── 条件によって全く異なる実台詞を返すNPC ──────────────────────────
+// 旧版のcheckAction()を読むと、これらのNPCは同じidでもフラグの状態次第で
+// 全く異なる会話を表示する(単発の固定テキストではない)。v3側の
+// src/data/npcDialogue.tsには抽出時点の1状態分のテキストしか入っていないため
+// (別状態の本文と食い違う恐れがある)、ここでは旧版のソースから実際の
+// 各分岐の本文をそのまま移植し、FieldScene側で静的な会話表示を
+// バイパスして直接この関数の返り値を出す。
+
+// 旧版のnpc_dragon_spirit分岐(checkAction())を移植。
+export function narrateDragonSpirit(): string[] {
+  const state = GameState.instance;
+  if (!state.flags.has_ship) {
+    return ['……（何かが この場所を 護っている……\n船なしで ここへ 来られるはずがない……）'];
+  }
+  if (state.flags.flag_dragon_spirit_cleared) {
+    return ['【竜霊グラドス】\n……よく 戻ってきたな 末裔よ。\n世界の 行方を 見守っておる……。'];
+  }
+  if (state.getSQ('sq_04') === 0) {
+    state.startSQ('sq_04');
+    return [
+      '【竜霊グラドス】\n……来たか。\n我は エニシア初代王家の\n守護竜 グラドスじゃ。',
+      '【竜霊グラドス】\n今は 試練の 時では ない。\n我は 魔王の 呪縛に 囚われ\n正気を 失いかけておる……。',
+      '【竜霊グラドス】\n呪いを 解くには\n三種の 竜鱗が 必要じゃ。\n赤・蒼・金の 竜が 住む 地を\n探し 出してくれ……。\n（ふしぎな台帳に 記録された）',
+    ];
+  }
+  if (state.isSQDone('sq_04')) {
+    return ['【竜霊グラドス】\n……よく 戻ってきたな 末裔よ。\n世界の 行方を 見守っておる……。'];
+  }
+  const party = state.party;
+  const hasRed = party.some((m) => m.inventory.includes('dragon_scale_red'));
+  const hasBlue = party.some((m) => m.inventory.includes('dragon_scale_blue'));
+  const hasGold = party.some((m) => m.inventory.includes('dragon_scale_gold'));
+  if (!(hasRed && hasBlue && hasGold)) {
+    const have = [
+      hasRed ? '赤竜の鱗 ✓' : '赤竜の鱗 ？',
+      hasBlue ? '蒼竜の鱗 ✓' : '蒼竜の鱗 ？',
+      hasGold ? '金竜の鱗 ✓' : '金竜の鱗 ？',
+    ].join('\n');
+    return [
+      '【竜霊グラドス】\n……まだ 三枚の 竜鱗が 揃っていない。\n洞窟・天空・魔王城の 各地に\n眠る 鱗を 持ってきてくれ……。',
+      `現在の 収集状況：\n${have}`,
+    ];
+  }
+  // 金竜の鱗(魔王城の澱みの化身撃破時に入手)は、その撃破イベント自体が
+  // v3では未実装のため現状は入手不可能で、この分岐には到達しない。
+  // 将来その boss を実装した際にそのまま機能するよう残してある。
+  return ['【竜霊グラドス】\n……全ての 鱗が 揃った……！\nこれで……呪縛を 断ち切れる……！\n我と 共に 試練を 乗り越えてくれ！！'];
+}
+
+// 旧版のnpc_story_hermit分岐を移植。flag_king_met/flag_dharma_north_visited/
+// flag_weapon_forgedはv3に存在しない(転職システム等が未実装のため)ので、
+// それらのifは省略し、v3で実際に追える4フラグ(mage_trial/tower/dungeon/それ以外)
+// だけで分岐させている。
+export function narrateStoryHermit(): string[] {
+  const f = GameState.instance.flags;
+  if (f.flag_mage_trial_cleared) {
+    return ['【野の賢者 ガンダ】\nお主たちの 眼が 変わった。\n究極魔法まで 手に入れたか。\n魔王城は もうすぐ そこじゃ……ご武運を。'];
+  }
+  if (f.flag_tower_cleared) {
+    const state = GameState.instance;
+    const messages = [
+      '【野の賢者 ガンダ】\n天空の 守護者を 倒したか！\n光の 紋章が 輝いておる。',
+      '【野の賢者 ガンダ】\n次は 西の 大森林の 奥じゃ。\n伝説の 鍛冶屋に 会い\n最強の 剣を 打ってもらうのじゃ。\nほしのカケラが 集まれば 星砕きの剣が 生まれる……',
+    ];
+    if (state.getSQ('sq_07') === 0) {
+      state.startSQ('sq_07');
+      messages.push(
+        '【野の賢者 ガンダ】\nあと……北東の廃屋に\n不吉な 気配が ある。\n呪われた 斧が 眠っていると いう話じゃ。\nダーマの 神殿なら 呪いを 解けるかもしれぬ……\n（ふしぎな台帳に 記録された）'
+      );
+    }
+    return messages;
+  }
+  if (f.flag_dungeon_cleared) {
+    return [
+      '【野の賢者 ガンダ】\n洞窟を 制覇したとは！\n船が 手に入ったのじゃな。',
+      '【野の賢者 ガンダ】\n船で 東の 海を 渡れ。\n天空の 塔が 待っておる。\n頂の 守護者を 倒せれば\nその 力が お前たちに 宿るだろう。',
+    ];
+  }
+  return [
+    '【野の賢者 ガンダ】\n……魔王を 滅ぼしたいのなら\n天空の 力が 必要じゃ。',
+    '【野の賢者 ガンダ】\nまずは 南西の 試練の 洞窟を 制覇し\n船を 手に入れるのじゃ。\n船があれば 東の 天空の 塔の島へ 渡れる。',
+    '【野の賢者 ガンダ】\n焦るでない……\n十分に 力を 蓄えてから 挑むのじゃぞ。',
+  ];
+}
+
+// 旧版のnpc_story_advisor分岐を移植。flag_king_met/flag_dharma_north_visited/
+// flag_weapon_forgedはv3に存在しないため、それらのifは省略している
+// (旅の案内役という趣旨は保ったまま、v3で実際に追えるフラグだけで分岐)。
+export function narrateStoryAdvisor(): string[] {
+  const f = GameState.instance.flags;
+  if (f.flag_mage_trial_cleared) {
+    return [
+      '【宮廷賢者バルダック】\n究極の魔法まで 手に入れたか。\n右回りの 旅も いよいよ 終盤じゃ。\n南東の 魔王城のみ。\n……どうか 生きて 凱旋してくれ！',
+    ];
+  }
+  if (f.flag_tower_cleared && f.flag_pirate_king_cleared) {
+    const state = GameState.instance;
+    const messages = [
+      '【宮廷賢者バルダック】\n天空の 力を 手に入れたか！\n次は 東の 極果ての 島の\n大魔導士 ラムダスを 訪ねるのじゃ。\n究極の 魔法が 魔王城の 闇を 打ち破る！',
+    ];
+    if (state.getSQ('sq_05') === 0) {
+      state.startSQ('sq_05');
+      messages.push(
+        '【宮廷賢者バルダック】\nそうじゃ……鍛冶屋が\n「隕石のかけら」で 究極の鎧を 打てると\n言っておったではないか。\nはぐれメタル系の 魔物が 持っておるという……\n（ふしぎな台帳に 記録された）'
+      );
+    }
+    return messages;
+  }
+  if (f.flag_pirate_king_cleared) {
+    return [
+      '【宮廷賢者バルダック】\n海賊王を 倒したか！\n海図を 持って 北東の 海を 渡るのじゃ。\n天空の 塔の 守護者を 倒し\n光の 力を 受け 継ぐのじゃ！',
+    ];
+  }
+  if (f.flag_dungeon_cleared) {
+    const state = GameState.instance;
+    const messages = [
+      '【宮廷賢者バルダック】\n次は 船で 南西の 海を 渡るのじゃ。\nガルド村の 伝説の 鍛冶屋が 独立した 島に おる。\n最強の 剣を 鍛えてもらえ！',
+    ];
+    if (state.getSQ('sq_06') === 0) {
+      state.startSQ('sq_06');
+      messages.push(
+        '【宮廷賢者バルダック】\nそうじゃ……古い 星の 伝承書に こう あった：\n「三つの カケラが 揃う時\n星砕きの 剣と 腕輪が 現れる」と。\nカケラは 各地の ダンジョンに 隠れておるらしい……\n（ふしぎな台帳に 記録された）'
+      );
+    }
+    return messages;
+  }
+  return [
+    '【宮廷賢者バルダック】\nまずは 城の 南西の 海岸を 目指すのじゃ。\nミーラ村で 休んでから\n『試練の洞窟』に 挑むのじゃ。\n洞窟を 制覇すれば 船が 手に入るぞ！',
+  ];
+}
+
+// 旧版のnpc_dharma_monk_l/r分岐(sq_07関連部分)を移植。
+export function narrateDharmaMonk(npcId: 'npc_dharma_monk_l' | 'npc_dharma_monk_r'): string[] {
+  const state = GameState.instance;
+  if (state.getSQ('sq_07') === 2 && !state.isSQDone('sq_07')) {
+    state.advanceSQ('sq_07', 3);
+    return [
+      '【修道士】\nおお……その 斧から\n恐ろしい 呪いの 気配が！\n神父様に ご相談 いたしましょう！',
+      '【神父】\nこれは……暗黒の 魔将の 呪術！\n呪いを 完全に 解くには\nその 源を 絶やすしか ありません。\n廃屋へ 戻り 魔将を 倒してきてください！\n（ふしぎな台帳に 記録された）',
+    ];
+  }
+  if (state.getSQ('sq_07') === 3 && !state.isSQDone('sq_07')) {
+    return ['【修道士】\n廃屋の 暗黒の 魔将を 倒してください。\n呪いの 源を 絶てば 斧は 解放されます。'];
+  }
+  const base =
+    npcId === 'npc_dharma_monk_l'
+      ? '【修道士】\nダーマ神殿へ ようこそ。\n奥にいる 神父様に お話しください。\nきっと 新たなる 道が ひらけるでしょう。'
+      : '【修道士】\nここは 転職の 聖地。\n心に 強い 意志を 持つ 勇者のみが\nその 力を 試せると いいます。\n神父様に お会いしてみてください。';
+  const messages = [base];
+  if (!state.flags.flag_tower_cleared) {
+    messages.push(
+      '【修道士】\nあの 魔王の 城……\nただの 力では 入れぬ。\n天空の 塔の 頂きで\n天空の 力を 授かった 者のみが\n闇の 結界を 破れると 伝わっておるぞ。'
+    );
+  }
+  return messages;
+}
+
+// 旧版のboss_dark_general分岐(checkAction())を移植。sq_07が3段階目に達するまでは
+// 戦闘に入れず、専用の待機テキストを表示する。
+export function narrateDarkGeneralGate(): { canFight: boolean; messages: string[] } {
+  const state = GameState.instance;
+  if (state.flags.flag_dark_general_cleared) {
+    return { canFight: false, messages: ['（……この 廃屋には もう 何も ない。\n呪いの 源は 既に 消え去った……）'] };
+  }
+  if (state.getSQ('sq_07') < 3) {
+    return {
+      canFight: false,
+      messages: ['（……漆黒の 気配が 満ちている。\n何か 邪悪な 存在が 奥に 潜んでいる……！\nまだ 立ち向かえる 状態では ない……）'],
+    };
+  }
+  return {
+    canFight: true,
+    messages: ['暗い 光が あふれ出し……！\n人影が 現れた！', '【暗黒の魔将】\nくくく……人間ごときが\nこの 廃屋に 踏み込んできたか。\n斧の 呪いを 解こうと……\nそうは させぬ！！'],
+  };
+}
+
+const DYNAMIC_STORY_NPC_IDS = new Set(['npc_dragon_spirit', 'npc_story_hermit', 'npc_story_advisor', 'npc_dharma_monk_l', 'npc_dharma_monk_r']);
+
+export function isDynamicStoryNpc(id: string): boolean {
+  return DYNAMIC_STORY_NPC_IDS.has(id);
+}
+
+export function narrateDynamicStoryNpc(id: string): string[] {
+  if (id === 'npc_dragon_spirit') return narrateDragonSpirit();
+  if (id === 'npc_story_hermit') return narrateStoryHermit();
+  if (id === 'npc_story_advisor') return narrateStoryAdvisor();
+  if (id === 'npc_dharma_monk_l' || id === 'npc_dharma_monk_r') return narrateDharmaMonk(id);
+  return [];
+}
+
 // obj_chest_zarmo_key(sq_11の封印の鍵)/obj_tome_arc_1〜4(sq_08の断章)は
 // 通常の宝箱抽選(src/data/chests.ts)ではなく、開けると直接サブクエストが
 // 進行する特殊な宝箱。旧版のcheckAction()内、これらのchest_id別分岐を移植。
@@ -396,15 +610,39 @@ const TOME_CHEST_STEPS: Record<string, number> = {
 };
 
 export function isStoryChestNpc(id: string): boolean {
-  return id === 'obj_chest_zarmo_key' || id in TOME_CHEST_STEPS;
+  return id === 'obj_chest_zarmo_key' || id === 'obj_chest_haiya_axe' || id in TOME_CHEST_STEPS;
 }
 
-export function handleStoryChest(chestId: string): string[] {
+export interface StoryChestResult {
+  messages: string[];
+  // NPCとしての消滅(FieldScene側のmarkNpcDefeated)を行ってよいか。
+  // obj_chest_haiya_axeはsq_07を開始する前に触れても「今は関係ない」で
+  // 終わり、後で(sq_07開始後)再訪して初めて実際に開封できるため、
+  // その場合はfalseを返して宝箱を消さないようにする。
+  consumed: boolean;
+}
+
+export function handleStoryChest(chestId: string): StoryChestResult {
   const state = GameState.instance;
   if (chestId === 'obj_chest_zarmo_key') {
     if (state.getSQ('sq_11') >= 1 && state.getSQ('sq_11') < 2) state.advanceSQ('sq_11', 2);
     const def = getSubstory('sq_11');
-    return [`たからばこを あけた！\n${def?.steps[2] ?? '封印の鍵を てにいれた！'}`];
+    return { messages: [`たからばこを あけた！\n${def?.steps[2] ?? '封印の鍵を てにいれた！'}`], consumed: true };
+  }
+  if (chestId === 'obj_chest_haiya_axe') {
+    // 旧版のcheckAction()内、obj_chest_haiya_axe分岐を移植。sq_07を開始済み
+    // (野の賢者ガンダとの会話後)でなければ「今は関係ないか……」で終わる。
+    if (state.flags.chest_haiya_axe) return { messages: ['（宝箱は からっぽだ……）'], consumed: true };
+    if (state.getSQ('sq_07') < 1) return { messages: ['（古びた 宝箱が ある。\n今は 関係ない か……）'], consumed: false };
+    state.flags.chest_haiya_axe = true;
+    state.advanceSQ('sq_07', 2);
+    return {
+      messages: [
+        '（宝箱を 開けると……\n漆黒に 輝く 斧が 眠っていた！\nすさまじい 呪いの 気配が 漂っている……！）',
+        '（ふしぎな台帳に 記録された）\nダーマの 神殿で 呪いを 解いてもらおう。',
+      ],
+      consumed: true,
+    };
   }
   const step = TOME_CHEST_STEPS[chestId];
   if (step) {
@@ -414,7 +652,7 @@ export function handleStoryChest(chestId: string): string[] {
     const def = getSubstory('sq_08');
     const messages = [`古びた断章を 発見した！\n${def?.steps[step] ?? ''}`];
     if (step === 5 && !alreadyDone) messages.push(...grantSQReward('sq_08'));
-    return messages;
+    return { messages, consumed: true };
   }
-  return [];
+  return { messages: [], consumed: true };
 }
