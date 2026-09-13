@@ -68,9 +68,22 @@ export class FieldScene extends Phaser.Scene {
     }
   }
 
+  // NPCのid(npc_elder/npc_guard)から、旧版のローカルスプライト画像を移植した
+  // 本物のキャラクターテクスチャを引く。未対応の種別は単色プレースホルダーへ。
+  private npcTextureKey(npc: TownNpc): string {
+    if (this.textures.exists(npc.id)) return npc.id;
+    return 'npc';
+  }
+
   private drawNpcs(): void {
     this.map.npcs.forEach((npc) => {
-      const sprite = this.add.sprite(npc.tileX * TILE_PX + TILE_PX / 2, npc.tileY * TILE_PX + TILE_PX / 2, 'npc');
+      const sprite = this.add.sprite(
+        npc.tileX * TILE_PX + TILE_PX / 2,
+        npc.tileY * TILE_PX + TILE_PX / 2,
+        this.npcTextureKey(npc)
+      );
+      const scale = (TILE_PX * 0.9) / sprite.height;
+      sprite.setScale(scale);
       sprite.setData('npc', npc);
     });
   }
