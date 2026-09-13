@@ -151,6 +151,80 @@ function makeDesertTexture(scene: Phaser.Scene, key: string, rnd: () => number):
   g.destroy();
 }
 
+function makeTownWallTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
+  // 旧版の「町(中規模・無属性)」の石壁パターンを移植。
+  // 属性(木/火/金/水)別の配色パターンや、小規模集落の丸太壁・首都の
+  // 大型切石壁・城/魔王城/洞窟の壁は今回のスコープ外(今後の課題)。
+  const g = scene.add.graphics();
+  g.fillStyle(0x404040, 1);
+  g.fillRect(0, 0, T, T);
+  const bricks = [0x787878, 0x6e6e6e, 0x747474, 0x666666, 0x717171];
+  for (let row = 0; row < 4; row++) {
+    const off = (row % 2) * 8;
+    const by = row * 8 + 1;
+    for (let col = -1; col <= 2; col++) {
+      const bx = col * 16 + off;
+      const x1 = Math.max(0, bx);
+      const x2 = Math.min(T, bx + 14);
+      if (x2 <= x1) continue;
+      const bc = bricks[Math.floor(rnd() * 4 + row * 2 + col + 8) % 5];
+      g.fillStyle(bc, 1);
+      g.fillRect(x1, by, x2 - x1, 6);
+      g.fillStyle(0xffffff, 0.15);
+      g.fillRect(x1, by, x2 - x1, 1);
+      g.fillStyle(0x000000, 0.18);
+      g.fillRect(x1, by + 5, x2 - x1, 1);
+    }
+  }
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
+function makeStoneFloorTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0xc49838, 1);
+  g.fillRect(0, 0, T, T);
+  g.fillStyle(0xb88828, 1);
+  g.fillRect(1, 1, T / 2 - 2, T / 2 - 2);
+  g.fillStyle(0xc09430, 1);
+  g.fillRect(T / 2 + 1, 1, T / 2 - 2, T / 2 - 2);
+  g.fillStyle(0xa87c20, 1);
+  g.fillRect(1, T / 2 + 1, T / 2 - 2, T / 2 - 2);
+  g.fillStyle(0xc49034, 1);
+  g.fillRect(T / 2 + 1, T / 2 + 1, T / 2 - 2, T / 2 - 2);
+  g.lineStyle(1, 0x906e18, 1);
+  g.lineBetween(T / 2, 0, T / 2, T);
+  g.lineBetween(0, T / 2, T, T / 2);
+  if (rnd() < 0.11) {
+    g.fillStyle(0x000000, 0.18);
+    g.fillRect(Math.floor(rnd() * 20) + 2, Math.floor(rnd() * 20) + 2, 3, 2);
+  }
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
+function makeCarpetTexture(scene: Phaser.Scene, key: string): void {
+  const g = scene.add.graphics();
+  g.fillStyle(0x8c0c0c, 1);
+  g.fillRect(0, 0, T, T);
+  g.fillStyle(0x280000, 0.42);
+  for (let i = 1; i < T; i += 3) g.fillRect(i, 0, 1, T);
+  g.lineStyle(1.8, 0xc89800, 1);
+  g.strokeRect(2, 2, T - 4, T - 4);
+  g.fillStyle(0xdca000, 0.35);
+  g.fillPoints(
+    [
+      { x: T / 2, y: 4 },
+      { x: T - 4, y: T / 2 },
+      { x: T / 2, y: T - 4 },
+      { x: 4, y: T / 2 },
+    ],
+    true
+  );
+  g.generateTexture(key, T, T);
+  g.destroy();
+}
+
 const BUILDERS: Record<number, (scene: Phaser.Scene, key: string, rnd: () => number) => void> = {
   [TILE.GRASS]: makeGrassTexture,
   [TILE.FOREST]: makeForestTexture,
@@ -159,6 +233,10 @@ const BUILDERS: Record<number, (scene: Phaser.Scene, key: string, rnd: () => num
   [TILE.LAVA]: makeLavaTexture,
   [TILE.WATER]: makeWaterTexture,
   [TILE.DESERT]: makeDesertTexture,
+  [TILE.WALL]: makeTownWallTexture,
+  [TILE.WALL2]: makeTownWallTexture,
+  [TILE.STONE_FLOOR]: makeStoneFloorTexture,
+  [TILE.CARPET]: (s, k) => makeCarpetTexture(s, k),
 };
 
 /** BootSceneから一度だけ呼び、対応する全タイルIDにつきVARIANTS枚のテクスチャを焼く */
