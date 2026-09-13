@@ -1,0 +1,75 @@
+// 旧版のwindow.EXT_GROWTH(実機起動して取得)は999レベル分の配列を
+// 職業ごとに丸ごと持つ設計だったが、中身は下記の決定論的な式で
+// 生成されたものだと判明した(index.html内の成長曲線ジェネレーター相当の
+// コードと突き合わせ、複数レベル・複数職業で完全一致することを確認済み)。
+// そのため999行の表をそのまま埋め込む代わりに、素の最小/最大値と式を
+// 移植し、必要なレベルをその場で計算する(旧版と数値が完全に一致する)。
+//
+// 対応職業は初期パーティの4職(勇者/戦士/僧侶/魔法使い)のみ。
+// 転職(ダーマ神殿)で得られる他7職(パンダ/賢者/パラディン/ネコ/サムライ/
+// 踊り子/忍者)の成長曲線は今回のスコープ外の今後の課題。
+
+interface StatRange {
+  hp: [number, number];
+  mp: [number, number];
+  atk: [number, number];
+  def: [number, number];
+  spd: [number, number];
+}
+
+const BASE_STATS: Record<string, StatRange> = {
+  '勇者': { hp: [18, 800], mp: [5, 250], atk: [4, 350], def: [3, 300], spd: [3, 300] },
+  '戦士': { hp: [22, 950], mp: [0, 0], atk: [6, 450], def: [4, 400], spd: [2, 150] },
+  '僧侶': { hp: [15, 650], mp: [10, 400], atk: [3, 220], def: [3, 250], spd: [4, 250] },
+  '魔法使い': { hp: [12, 500], mp: [15, 600], atk: [2, 100], def: [2, 150], spd: [5, 450] },
+};
+
+// レベルごとの習得魔法(呪文名で記録。旧版と同じくname一致でSPELLSから解決する)
+const LEARN_MAGIC: Record<string, Record<number, string[]>> = {
+  '勇者': { 3: ['ホイム'], 5: ['キアリー'], 6: ['メラン'], 9: ['ルーラ'], 11: ['レミト'], 14: ['ベホイム'], 17: ['トヘロ'], 21: ['ベホマ'], 23: ['ライデン'] },
+  '戦士': {},
+  '僧侶': { 1: ['ホイム'], 4: ['スカラー'], 5: ['キアリー'], 8: ['バギス'], 12: ['ベホイム'], 15: ['マヌーサ'], 20: ['ザオーン'], 21: ['ベホマ'], 24: ['ベホマラ'] },
+  '魔法使い': { 1: ['メラン'], 4: ['ヒャドン'], 7: ['ギラン'], 10: ['ルカン'], 13: ['メラミィ'], 15: ['トラマナ'], 19: ['バイキル'], 22: ['ヒャダイン'], 26: ['ベギラン'] },
+};
+
+function getStat(min: number, max: number, level: number): number {
+  const ratio = (level - 1) / 98;
+  const curve = Math.pow(ratio, 0.95);
+  return Math.floor(min + (max - min) * curve);
+}
+
+export function reqExpForLevel(level: number): number {
+  if (level <= 1) return 0;
+  const x = level - 1;
+  return Math.floor(15 * x + 2 * x * x + 1.5 * x * x * x);
+}
+
+export interface GrowthAtLevel {
+  level: number;
+  reqExp: number;
+  hp: number;
+  mp: number;
+  atk: number;
+  def: number;
+  spd: number;
+  learnMagic: string[];
+}
+
+export function hasGrowthData(job: string): boolean {
+  return job in BASE_STATS;
+}
+
+export function growthAtLevel(job: string, level: number): GrowthAtLevel | null {
+  const base = BASE_STATS[job];
+  if (!base) return null;
+  return {
+    level,
+    reqExp: reqExpForLevel(level),
+    hp: getStat(base.hp[0], base.hp[1], level),
+    mp: getStat(base.mp[0], base.mp[1], level),
+    atk: getStat(base.atk[0], base.atk[1], level),
+    def: getStat(base.def[0], base.def[1], level),
+    spd: getStat(base.spd[0], base.spd[1], level),
+    learnMagic: LEARN_MAGIC[job]?.[level] ?? [],
+  };
+}

@@ -4,6 +4,7 @@ import { MONSTERS } from '../data/monsters';
 import { ITEMS } from '../data/items';
 import { SPELLS } from '../data/spells';
 import { effectiveAtk, effectiveDef, mostInjuredAlly, deadAlly } from '../battle/stats';
+import { applyLevelUps } from '../battle/leveling';
 import type { MonsterDef, PartyMember } from '../data/types';
 
 interface MenuOption {
@@ -337,7 +338,7 @@ export class BattleScene extends Phaser.Scene {
     const lines = this.party.map((m) => {
       const dead = m.hp <= 0 ? '(戦闘不能)' : '';
       const mpPart = m.maxMp > 0 ? ` MP${m.mp}/${m.maxMp}` : '';
-      return `${m.name} HP${Math.max(0, m.hp)}/${m.maxHp}${mpPart}${dead}`;
+      return `${m.name} Lv${m.level} HP${Math.max(0, m.hp)}/${m.maxHp}${mpPart}${dead}`;
     });
     this.partyStatusText.setText(lines.join('\n'));
   }
@@ -351,15 +352,41 @@ export class BattleScene extends Phaser.Scene {
     const state = GameState.instance;
     state.gold += this.monster.gold;
     state.exp += this.monster.exp;
-    // 経験値は生存メンバー全員に等分して加算する(旧版の個人別exp管理に合わせる)。
-    // レベルアップ処理自体は今回のスコープ外(今後の課題)。
+
+    // 旧版と同じく、生存メンバー全員がモンスターの経験値をそれぞれ満額で受け取る
+    // (均等分配ではない)。レベルアップは旧版のwhileループ(1度に複数回上がりうる)
+    // をsrc/battle/leveling.tsへ移植したものをそのまま使う。
+    const messages = [`${this.monster.name}を たおした！\n${this.monster.exp}の けいけんちと ${this.monster.gold}Gを てにいれた！`];
     const alive = this.party.filter((m) => m.hp > 0);
-    if (alive.length > 0) {
-      const share = Math.floor(this.monster.exp / alive.length);
-      alive.forEach((m) => (m.exp += share));
+    for (const m of alive) {
+      m.exp += this.monster.exp;
+      const result = applyLevelUps(m);
+      if (!result.leveledUp) continue;
+      let msg = `チャララチャッチャッチャー♪\n${m.name}は レベル${result.newLevel}に なった！`;
+      if (result.deltaHp > 0) msg += `\nさいだいHPが ${result.deltaHp} あがった！`;
+      if (result.deltaMp > 0) msg += `\nさいだいMPが ${result.deltaMp} あがった！`;
+      if (result.deltaAtk > 0) msg += `\nちからが ${result.deltaAtk} あがった！`;
+      if (result.deltaDef > 0) msg += `\nみのまもりが ${result.deltaDef} あがった！`;
+      if (result.deltaSpd > 0) msg += `\nすばやさが ${result.deltaSpd} あがった！`;
+      messages.push(msg);
+      if (result.learnedSpellNames.length > 0) {
+        messages.push(`${m.name}は ${result.learnedSpellNames.join('、')} のじゅもんを おぼえた！`);
+      }
     }
-    this.log(`${this.monster.name}を たおした！\n${this.monster.exp}の けいけんちと ${this.monster.gold}Gを てにいれた！`);
-    this.time.delayedCall(1400, () => this.scene.start('Field'));
+    this.updatePartyStatus();
+    this.showVictorySequence(messages, 0);
+  }
+
+  private showVictorySequence(messages: string[], index: number): void {
+    this.log(messages[index]);
+    const isLast = index >= messages.length - 1;
+    this.time.delayedCall(isLast ? 1600 : 1700, () => {
+      if (isLast) {
+        this.scene.start('Field');
+      } else {
+        this.showVictorySequence(messages, index + 1);
+      }
+    });
   }
 
   private onDefeat(): void {
