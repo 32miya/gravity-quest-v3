@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { buildTileAtlas, generateTileTextures } from '../render/TileTextures';
 import { MapRegistry } from '../data/MapRegistry';
 import { MONSTERS } from '../data/monsters';
+import { BOSSES } from '../data/bosses';
 import type { RawMapFile } from '../data/types';
 
 // 起動時に一度だけ実行し、このプロトタイプで使うテクスチャを生成する。
@@ -47,6 +48,15 @@ export class BootScene extends Phaser.Scene {
       this.load.image(id, `assets/monsters/${id}.png`);
     });
 
+    // ボスNPC(23件、src/data/bosses.ts参照)。実素材のある19件はpreloadし、
+    // 専用素材が存在しない4件(dc_warden_*)はcreate()で汎用シルエットを生成する。
+    const WARDEN_IDS = new Set(['boss_dc_warden_left', 'boss_dc_warden_right', 'boss_dc_warden_upper_l', 'boss_dc_warden_upper_r']);
+    Object.keys(BOSSES).forEach((id) => {
+      if (!WARDEN_IDS.has(id)) this.load.image(id, `assets/bosses/${id}.png`);
+    });
+    this.load.image('boss_maou', 'assets/bosses/boss_maou.png');
+    this.load.image('boss_sky', 'assets/bosses/boss_sky.png');
+
     // 旧版を実機起動しCDN取得+手続き生成+maps_override.js適用まで完了させた
     // 最終状態のexternalMapDataをダンプ・変換した本物のマップデータ(184枚中172枚。
     // 45x405/405x45の大海原パディング用12枚はNPC/出口が0件のため今回は対象外)。
@@ -62,6 +72,13 @@ export class BootScene extends Phaser.Scene {
     this.makeSolidTexture('npc', 0x50c878); // 未対応NPC種別用の代用(将来の種別追加時のフォールバック)
     this.makeChestTexture('obj_chest');
     this.makeDecoTexture('obj_deco');
+
+    // 「四つの魂の間」の4体の四天王(dc_warden_*)は旧版のコードを調べても
+    // 専用画像の割当が存在せず、元のゲーム自体で未整備だったことが判明した。
+    // 捏造した固有絵を用意する代わりに、共通の「影の戦士」シルエットで代用する。
+    ['boss_dc_warden_left', 'boss_dc_warden_right', 'boss_dc_warden_upper_l', 'boss_dc_warden_upper_r'].forEach((id) =>
+      this.makeWardenSilhouette(id)
+    );
 
     MapRegistry.setRawData(this.cache.json.get('maps') as RawMapFile);
 
@@ -110,6 +127,23 @@ export class BootScene extends Phaser.Scene {
     const sy = size * 0.38;
     g.fillTriangle(cx, sy - 4, cx - 3, sy + 2, cx + 3, sy + 2);
     g.fillTriangle(cx - 4, sy - 1, cx + 4, sy - 1, cx, sy + 3);
+    g.generateTexture(key, size, size);
+    g.destroy();
+  }
+
+  // 専用素材未整備の四天王4体用フォールバック。禍々しいシルエット風のマント姿。
+  private makeWardenSilhouette(key: string, size = 200): void {
+    const g = this.add.graphics();
+    const cx = size / 2;
+    g.fillStyle(0x2a1030, 1);
+    g.fillTriangle(cx, size * 0.18, size * 0.18, size * 0.95, size * 0.82, size * 0.95);
+    g.fillStyle(0x1a0820, 1);
+    g.fillCircle(cx, size * 0.28, size * 0.14);
+    g.fillStyle(0xd83030, 0.9);
+    g.fillCircle(cx - size * 0.05, size * 0.27, size * 0.02);
+    g.fillCircle(cx + size * 0.05, size * 0.27, size * 0.02);
+    g.lineStyle(3, 0x6a2a80, 0.8);
+    g.strokeTriangle(cx, size * 0.18, size * 0.18, size * 0.95, size * 0.82, size * 0.95);
     g.generateTexture(key, size, size);
     g.destroy();
   }

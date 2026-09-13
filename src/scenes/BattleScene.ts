@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
 import { MONSTERS } from '../data/monsters';
+import { BOSSES, resolveDynamicBoss } from '../data/bosses';
 import { ITEMS } from '../data/items';
 import { SPELLS } from '../data/spells';
 import { effectiveAtk, effectiveDef, mostInjuredAlly, deadAlly } from '../battle/stats';
@@ -40,9 +41,14 @@ export class BattleScene extends Phaser.Scene {
     super('Battle');
   }
 
-  init(data: { monsterId: string }): void {
-    this.monster = MONSTERS[data.monsterId] ?? MONSTERS.slime;
+  private defeatKey?: string;
+
+  init(data: { monsterId: string; defeatKey?: string }): void {
+    const heroLevel = (GameState.instance.party.find((m) => m.hp > 0) ?? GameState.instance.party[0])?.level ?? 1;
+    this.monster =
+      resolveDynamicBoss(data.monsterId, heroLevel) ?? BOSSES[data.monsterId] ?? MONSTERS[data.monsterId] ?? MONSTERS.slime;
     this.monsterHp = this.monster.maxHp;
+    this.defeatKey = data.defeatKey;
     this.busy = false;
     this.cursorIndex = 0;
     this.turnIndex = 0;
@@ -373,6 +379,7 @@ export class BattleScene extends Phaser.Scene {
         messages.push(`${m.name}は ${result.learnedSpellNames.join('、')} のじゅもんを おぼえた！`);
       }
     }
+    if (this.defeatKey) state.markNpcDefeated(this.defeatKey);
     this.updatePartyStatus();
     this.showVictorySequence(messages, 0);
   }

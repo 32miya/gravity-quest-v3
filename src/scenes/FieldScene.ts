@@ -4,6 +4,7 @@ import { MapRegistry } from '../data/MapRegistry';
 import { isSolidTile } from '../data/tileIds';
 import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE } from '../render/TileTextures';
 import { MONSTERS } from '../data/monsters';
+import { isBossNpcId } from '../data/bosses';
 import type { FieldMapDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
@@ -134,8 +135,20 @@ export class FieldScene extends Phaser.Scene {
     return 'npc_town';
   }
 
+  // 撃破済みボスNPCの識別キー(マップID+座標)。旧版はpartyData.flags経由で
+  // 撃破済みNPCをcurrentMap.npcsから削除していた(delete currentMap.npcs[key])。
+  // v3ではnpcリスト自体は不変のマップデータのため、代わりにこのキーで
+  // 「表示・当たり判定・会話対象から除外する」形で同じ効果を再現する。
+  private npcKey(npc: TownNpc): string {
+    return `${this.map.id}:${npc.tileX},${npc.tileY}`;
+  }
+
+  private isNpcActive(npc: TownNpc): boolean {
+    return !GameState.instance.isNpcDefeated(this.npcKey(npc));
+  }
+
   private drawNpcs(): void {
-    this.map.npcs.forEach((npc) => {
+    this.map.npcs.filter((npc) => this.isNpcActive(npc)).forEach((npc) => {
       const sprite = this.add.sprite(
         npc.tileX * TILE_PX + TILE_PX / 2,
         npc.tileY * TILE_PX + TILE_PX / 2,
@@ -162,7 +175,7 @@ export class FieldScene extends Phaser.Scene {
     const ny = state.posY + dy;
     if (nx < 0 || ny < 0 || nx >= this.map.widthTiles || ny >= this.map.heightTiles) return;
     if (this.isSolid(nx, ny)) return;
-    if (this.map.npcs.some((n) => n.tileX === nx && n.tileY === ny)) return;
+    if (this.map.npcs.some((n) => this.isNpcActive(n) && n.tileX === nx && n.tileY === ny)) return;
 
     this.isMoving = true;
     this.tweens.add({
@@ -208,7 +221,7 @@ export class FieldScene extends Phaser.Scene {
     const state = GameState.instance;
     // プレイヤーの向いている方向は今は考慮せず、隣接4マスのNPCを探す簡易実装
     const target = this.map.npcs.find(
-      (n) => Math.abs(n.tileX - state.posX) + Math.abs(n.tileY - state.posY) === 1
+      (n) => this.isNpcActive(n) && Math.abs(n.tileX - state.posX) + Math.abs(n.tileY - state.posY) === 1
     );
     if (target) this.showMessage(target);
   }
@@ -218,12 +231,14 @@ export class FieldScene extends Phaser.Scene {
   // 表示し、Enterで次ページへ、最終ページでEnterすると会話を閉じる。
   private activeNpcMessages: string[] = [];
   private activeMessagePage = 0;
+  private activeNpc?: TownNpc;
   private messageText?: Phaser.GameObjects.Text;
   private messageBg?: Phaser.GameObjects.Rectangle;
 
   private showMessage(npc: TownNpc): void {
     this.activeNpcMessages = npc.messages;
     this.activeMessagePage = 0;
+    this.activeNpc = npc;
 
     const { width } = this.scale;
     this.messageBg = this.add.rectangle(0, 0, 0, 0, 0x000000, 0.85).setStrokeStyle(2, 0xffffff);
@@ -257,6 +272,13 @@ export class FieldScene extends Phaser.Scene {
     if (this.activeMessagePage < this.activeNpcMessages.length - 1) {
       this.activeMessagePage++;
       this.renderCurrentPage();
+    } else if (this.activeNpc && isBossNpcId(this.activeNpc.id)) {
+      // ボスNPCは名乗り台詞の最終ページを閉じたところで戦闘へ突入する
+      // (旧版のcheckAction()内、台詞表示後にexecuteBattle()を呼ぶ流れと同じ)。
+      const npc = this.activeNpc;
+      const defeatKey = this.npcKey(npc);
+      this.closeMessage();
+      this.scene.start('Battle', { monsterId: npc.id, defeatKey });
     } else {
       this.closeMessage();
     }
@@ -269,5 +291,6 @@ export class FieldScene extends Phaser.Scene {
     this.messageBg = undefined;
     this.activeNpcMessages = [];
     this.activeMessagePage = 0;
+    this.activeNpc = undefined;
   }
 }

@@ -1,0 +1,76 @@
+import type { MonsterDef } from './types';
+
+// 旧版のmasterData.monsters(ボス専用エントリ、実機起動して取得)をそのまま
+// 移植した21体。ランダムエンカウントには一切登場せず、実マップ上の
+// 該当NPCに話しかけたときにのみ戦闘になる(FieldScene.interact()参照)。
+// 画像は以下の方針で用意した:
+// - 17体: 旧版がローカルに保持していた実素材(背景透過済み)をそのまま移植
+//   (public/assets/bosses/<id>.png)。
+// - boss_dc_warden_left/right/upper_l/upper_r の4体: 旧版のコードを調べた
+//   ところ、この4体だけは専用の画像参照が存在せず(検索してもヒットなし)、
+//   元のゲーム自体で未整備の状態だと判明した。捏造した絵を用意する代わりに
+//   BootScene側で汎用の「影の戦士」シルエットテクスチャを生成して代用する。
+// - boss_maou/npc_hidden_boss: 旧版はこの2体をSVGで手続き的に描画する
+//   専用関数(demonKing/dragonGod)を持つが、戦闘画像として実際に使われるのは
+//   常にこのSVGフォールバック(externalImages['demonKing']等への実画像割当は
+//   コード中に存在しないため)。SVGを移植する代わりに、劇中で同一人物/同種と
+//   される既存の実素材を流用した: boss_maou(表示名「グラ王」)は
+//   public/assets/monsters/king_gura.pngを、npc_hidden_boss(神竜)は
+//   public/assets/monsters/ancient_dragon.pngを、そのままボス画像として使う。
+export const BOSSES: Record<string, MonsterDef> = {
+  "boss_ancient_guardian": { id: "boss_ancient_guardian", name: "古代の守護者", maxHp: 2500, atk: 240, def: 180, exp: 20000, gold: 11000 },
+  "boss_archmage": { id: "boss_archmage", name: "魔法王アルカノス", maxHp: 2200, atk: 215, def: 130, exp: 32000, gold: 15000 },
+  "boss_chaos_dragon": { id: "boss_chaos_dragon", name: "混沌竜カオスドレイク", maxHp: 3000, atk: 250, def: 170, exp: 50000, gold: 25000 },
+  "boss_crystal_golem": { id: "boss_crystal_golem", name: "水晶ゴーレム", maxHp: 2000, atk: 175, def: 180, exp: 17000, gold: 11000 },
+  "boss_dark_disciple": { id: "boss_dark_disciple", name: "魔将の使徒", maxHp: 1900, atk: 215, def: 155, exp: 17000, gold: 9500 },
+  "boss_dark_general": { id: "boss_dark_general", name: "暗黒の魔将", maxHp: 1200, atk: 180, def: 120, exp: 8000, gold: 5000 },
+  "boss_dc_warden_left": { id: "boss_dc_warden_left", name: "暗黒剣士カイン", maxHp: 1800, atk: 220, def: 155, exp: 9000, gold: 5500 },
+  "boss_dc_warden_right": { id: "boss_dc_warden_right", name: "妖術師リリス", maxHp: 1600, atk: 200, def: 140, exp: 9000, gold: 5500 },
+  "boss_dc_warden_upper_l": { id: "boss_dc_warden_upper_l", name: "煉獄将サルガス", maxHp: 2000, atk: 240, def: 170, exp: 12000, gold: 7000 },
+  "boss_dc_warden_upper_r": { id: "boss_dc_warden_upper_r", name: "死霊王ネクロル", maxHp: 1900, atk: 230, def: 160, exp: 12000, gold: 7000 },
+  "boss_demon_avatar": { id: "boss_demon_avatar", name: "魔王の化身", maxHp: 2600, atk: 235, def: 160, exp: 38000, gold: 18000 },
+  "boss_desert_mummy": { id: "boss_desert_mummy", name: "砂漠のミイラ王", maxHp: 1300, atk: 175, def: 120, exp: 10000, gold: 6500 },
+  "boss_dungeon": { id: "boss_dungeon", name: "元・王宮騎士の英霊", maxHp: 280, atk: 32, def: 16, exp: 500, gold: 300 },
+  "boss_dungeon_lord": { id: "boss_dungeon_lord", name: "迷宮の覇者", maxHp: 1700, atk: 195, def: 145, exp: 13000, gold: 7500 },
+  "boss_ice_dragon": { id: "boss_ice_dragon", name: "氷竜アイスフロスト", maxHp: 1600, atk: 190, def: 130, exp: 12000, gold: 6000 },
+  "boss_lava_titan": { id: "boss_lava_titan", name: "溶岩大魔神", maxHp: 2000, atk: 220, def: 150, exp: 16000, gold: 9000 },
+  "boss_pirate_king": { id: "boss_pirate_king", name: "海賊王バルゴ", maxHp: 2800, atk: 150, def: 90, exp: 12000, gold: 8000 },
+  "boss_sea_god_statue": { id: "boss_sea_god_statue", name: "海神像", maxHp: 1800, atk: 195, def: 140, exp: 16000, gold: 10000 },
+  "boss_shadow_knight": { id: "boss_shadow_knight", name: "影の騎士", maxHp: 1500, atk: 185, def: 135, exp: 12500, gold: 7000 },
+  "boss_zarmo_lich": { id: "boss_zarmo_lich", name: "暗黒公リッチ", maxHp: 2600, atk: 235, def: 165, exp: 22000, gold: 12000 },
+  "npc_hidden_boss": { id: "npc_hidden_boss", name: "神竜", maxHp: 200, atk: 30, def: 15, exp: 500, gold: 300 },
+};
+
+// 旧版はboss_maou/boss_skyのステータスをmasterData.monstersに未登録のまま、
+// 遭遇時にパーティ先頭の生存メンバーのレベルから動的に算出していた
+// (index.html該当箇所のコードとレベル・数値を突き合わせて確認済み)。
+// このゲーム内では常に一定より強い、というボス演出を狙った設計と見られる。
+export function resolveDynamicBoss(id: string, heroLevel: number): MonsterDef | null {
+  if (id === 'boss_maou') {
+    return {
+      id,
+      name: 'グラ王',
+      maxHp: 1200 + heroLevel * 30,
+      atk: 25 + heroLevel * 6,
+      def: 18 + heroLevel * 4,
+      exp: heroLevel * 250,
+      gold: heroLevel * 120,
+    };
+  }
+  if (id === 'boss_sky') {
+    return {
+      id,
+      name: '天空の王',
+      maxHp: 500 + heroLevel * 20,
+      atk: 18 + heroLevel * 5,
+      def: 12 + heroLevel * 3,
+      exp: heroLevel * 150,
+      gold: heroLevel * 70,
+    };
+  }
+  return null;
+}
+
+export function isBossNpcId(id: string): boolean {
+  return id in BOSSES || id === 'boss_maou' || id === 'boss_sky';
+}
