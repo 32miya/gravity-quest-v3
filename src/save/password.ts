@@ -16,6 +16,8 @@ interface SaveSnapshot {
   currentMapId: string;
   posX: number;
   posY: number;
+  rulaDestinations?: Record<string, { x: number; y: number; name: string }>;
+  lastSavePos?: { mapId: string; x: number; y: number } | null;
 }
 
 function toBase64Url(json: string): string {
@@ -40,6 +42,8 @@ export function encodeSave(): string {
     currentMapId: state.currentMapId,
     posX: state.posX,
     posY: state.posY,
+    rulaDestinations: state.rulaDestinations,
+    lastSavePos: state.lastSavePos,
   };
   return toBase64Url(JSON.stringify(snapshot));
 }
@@ -63,6 +67,8 @@ export function tryApplyPassword(code: string): boolean {
     state.currentMapId = snapshot.currentMapId || 'map_town_01';
     state.posX = snapshot.posX ?? 10;
     state.posY = snapshot.posY ?? 18;
+    state.rulaDestinations = snapshot.rulaDestinations ?? state.rulaDestinations;
+    state.lastSavePos = snapshot.lastSavePos ?? state.lastSavePos;
     return true;
   } catch {
     return false;

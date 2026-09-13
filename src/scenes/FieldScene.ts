@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
 import { MapRegistry } from '../data/MapRegistry';
-import { isSolidTile } from '../data/tileIds';
+import { isFieldLikeMapId, isSolidTile } from '../data/tileIds';
 import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE } from '../render/TileTextures';
 import { MONSTERS } from '../data/monsters';
 import { isBossNpcId } from '../data/bosses';
@@ -12,7 +12,10 @@ import { equipItem } from '../battle/equip';
 import { ITEMS } from '../data/items';
 import { encodeSave, formatPassword } from '../save/password';
 import { isChestNpc, resolveChestReward } from '../data/chests';
-import type { EquipmentSlots, FieldMapDef, ItemDef, PartyMember, TownNpc } from '../data/types';
+import { SPELLS } from '../data/spells';
+import { effectiveAtk, effectiveDef } from '../battle/stats';
+import { reqExpForLevel } from '../data/growth';
+import type { EquipmentSlots, FieldMapDef, ItemDef, PartyMember, SpellDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
 
@@ -72,6 +75,11 @@ export class FieldScene extends Phaser.Scene {
     this.map = MapRegistry.get(state.currentMapId)!;
     state.currentMapId = this.map.id; // エイリアス解決後の正規IDに揃える
     AudioManager.playBgm(this, AudioManager.bgmKeyForMap(this.map.id));
+    // レミト(ダンジョン脱出)の脱出先として、フィールドマップに来るたびに記録しておく
+    // (旧版のpartyData.last_field_pos)。
+    if (isFieldLikeMapId(this.map.id)) {
+      state.lastFieldPos = { mapId: this.map.id, x: state.posX, y: state.posY };
+    }
 
     this.drawMapTiles();
     this.drawNpcs();
@@ -91,7 +99,7 @@ export class FieldScene extends Phaser.Scene {
       .text(8, 8, this.map.name, { fontSize: '14px', color: '#ffffff', backgroundColor: '#000000aa', padding: { x: 6, y: 3 } })
       .setScrollFactor(0);
     this.add
-      .text(this.scale.width - 8, 8, 'M: そうび', { fontSize: '11px', color: '#a0c0ff', backgroundColor: '#000000aa', padding: { x: 6, y: 3 } })
+      .text(this.scale.width - 8, 8, 'M: メニュー', { fontSize: '11px', color: '#a0c0ff', backgroundColor: '#000000aa', padding: { x: 6, y: 3 } })
       .setOrigin(1, 0)
       .setScrollFactor(0);
 
@@ -115,7 +123,7 @@ export class FieldScene extends Phaser.Scene {
         'keydown-SPACE',
         () => (this.listMenuOpen ? this.confirmListMenu() : this.inShop ? this.confirmShopMenu() : this.equipMenuOpen ? this.confirmEquipMenu() : this.interact())
       );
-      keyboard.on('keydown-M', () => this.toggleEquipMenu());
+      keyboard.on('keydown-M', () => this.toggleFieldMenu());
       keyboard.on('keydown-ESC', () => {
         if (this.equipMenuOpen) this.closeEquipMenu();
       });
@@ -240,10 +248,20 @@ export class FieldScene extends Phaser.Scene {
     // 旧版はconvertMapData()で「安全なマップ(町/村/市場/城/祠等)」はencounters=[]、
     // それ以外(フィールド/ダンジョン等)はモンスタープールを持たせていた。
     // ここではタイル種別ではなく、そのマップ自体が「非安全(エンカウントあり)」かで判定する。
+    const state = GameState.instance;
+    if (state.toheroSteps > 0) {
+      state.toheroSteps--;
+      return;
+    }
     const pool = this.map.encounterMonsterIds.filter((id) => MONSTERS[id]);
     if (pool.length === 0) return;
     this.stepsSinceEncounter++;
-    if (this.stepsSinceEncounter >= 3 && Math.random() < 0.5) {
+    // トヘロスの水/においぶくろ(旧版のenc_down/enc_up)による簡易的なエンカウント率調整。
+    const boosted = state.encounterUpSteps > 0;
+    if (boosted) state.encounterUpSteps--;
+    const threshold = boosted ? 1 : 3;
+    const chance = boosted ? 0.8 : 0.5;
+    if (this.stepsSinceEncounter >= threshold && Math.random() < chance) {
       this.stepsSinceEncounter = 0;
       const monsterId = pool[Math.floor(Math.random() * pool.length)];
       this.scene.start('Battle', { monsterId });
@@ -346,10 +364,18 @@ export class FieldScene extends Phaser.Scene {
     this.openListMenu(['おいのり(セーブ)', 'ふっかつのじゅもん', 'いきかえらせる', 'やめる'], (idx) => {
       const state = GameState.instance;
       if (idx === 0 || idx === 1) {
+        if (idx === 0) {
+          // 旧版のeventPriest()「おいのり(セーブ)」: この町をルーラの目的地として登録し、
+          // キメラのつばさの帰還先としても記録する。
+          state.rulaDestinations[state.currentMapId] = { x: state.posX, y: state.posY, name: this.map.name };
+          state.lastSavePos = { mapId: state.currentMapId, x: state.posX, y: state.posY };
+        }
         const code = encodeSave();
         const formatted = formatPassword(code);
         try {
-          void navigator.clipboard?.writeText(code);
+          navigator.clipboard?.writeText(code)?.catch(() => {
+            /* クリップボードが使えない環境では無視 */
+          });
         } catch {
           /* クリップボードが使えない環境では無視 */
         }
@@ -722,11 +748,322 @@ export class FieldScene extends Phaser.Scene {
     this.listMenuOnSelect = undefined;
   }
 
+  // ── フィールドのメインメニュー ────────────────────────────────
+  // 旧版のopenMainMenu()(はなす/じゅもん/どうぐ/つよさ/ちず/ふしぎな台帳/
+  // マジックBOX)のうち、はなす(通常の移動+話しかけで代替済み)以外の
+  // 主要4項目(じゅもん/どうぐ/つよさ/そうび)を移植したもの。
+  // ちず(ワールドマップ表示)・ふしぎな台帳(サブクエスト進行記録)・
+  // マジックBOX(所持品の外部保管庫)は今回のスコープ外。
+  private toggleFieldMenu(): void {
+    if (this.messageBox || this.inShop || this.equipMenuOpen || this.isMoving || this.listMenuOpen) return;
+    AudioManager.playSe(this, 'decision');
+    this.openListMenu(['じゅもん', 'どうぐ', 'つよさ', 'そうび', 'やめる'], (idx) => {
+      if (idx === 0) this.openFieldSpellMenu();
+      else if (idx === 1) this.openFieldItemMenu();
+      else if (idx === 2) this.openStatusView();
+      else if (idx === 3) this.toggleEquipMenu();
+    });
+  }
+
+  // ── じゅもん ──────────────────────────────────────────────────
+  private openFieldSpellMenu(): void {
+    const state = GameState.instance;
+    this.openListMenu([...state.party.map((m) => m.name), 'やめる'], (idx) => {
+      if (idx >= state.party.length) return;
+      const member = state.party[idx];
+      if (member.hp <= 0) {
+        this.showPlainMessage([`${member.name}は しんでいる！`]);
+        return;
+      }
+      if (member.spells.length === 0) {
+        this.showPlainMessage(['じゅもんを しらない！']);
+        return;
+      }
+      this.openListMenu([...member.spells.map((sid) => SPELLS[sid]?.name ?? sid), 'やめる'], (sIdx) => {
+        if (sIdx >= member.spells.length) return;
+        const spell = SPELLS[member.spells[sIdx]];
+        if (!spell) return;
+        if (member.mp < spell.mp) {
+          this.showPlainMessage(['MPが たりない！']);
+          return;
+        }
+        this.castFieldSpell(member, spell);
+      });
+    });
+  }
+
+  // 旧版のopenMainMenu()内、じゅもん詠唱の分岐(heal/field系)を移植したもの。
+  // 攻撃/補助呪文はフィールドでは使えない(旧版と同じ)。
+  private castFieldSpell(caster: PartyMember, spell: SpellDef): void {
+    const state = GameState.instance;
+
+    if (spell.id === 'zaorn') {
+      this.openListMenu([...state.party.map((m) => m.name), 'やめる'], (idx) => {
+        if (idx >= state.party.length) return;
+        const target = state.party[idx];
+        if (target.hp > 0) {
+          this.showPlainMessage(['しかし なにも おこらなかった！']);
+          return;
+        }
+        caster.mp -= spell.mp;
+        target.hp = Math.floor(target.maxHp / 2);
+        AudioManager.playSe(this, 'heal');
+        this.showPlainMessage([`${caster.name}は ${spell.name}を となえた！\n${target.name}は いきかえった！`]);
+      });
+      return;
+    }
+
+    if (spell.type === 'heal' && spell.target === 'ally') {
+      this.openListMenu([...state.party.map((m) => m.name), 'やめる'], (idx) => {
+        if (idx >= state.party.length) return;
+        const target = state.party[idx];
+        if (spell.id === 'kiari') {
+          caster.mp -= spell.mp;
+          AudioManager.playSe(this, 'heal');
+          this.showPlainMessage([`${caster.name}は ${spell.name}を となえた！\nとくに いじょうは なかった。`]);
+          return;
+        }
+        if (target.hp <= 0) {
+          this.showPlainMessage(['しんでいる なかまには きかない！']);
+          return;
+        }
+        caster.mp -= spell.mp;
+        const healAmount = spell.value >= 9999 ? target.maxHp - target.hp : spell.value;
+        target.hp = Math.min(target.maxHp, target.hp + healAmount);
+        AudioManager.playSe(this, 'heal');
+        this.showPlainMessage([`${caster.name}は ${spell.name}を となえた！\n${target.name}の HPが かいふくした！`]);
+      });
+      return;
+    }
+
+    if (spell.type === 'heal' && spell.target === 'allies') {
+      caster.mp -= spell.mp;
+      AudioManager.playSe(this, 'heal');
+      if (spell.id === 'behomara') {
+        state.party.forEach((m) => {
+          if (m.hp > 0) m.hp = m.maxHp;
+        });
+        this.showPlainMessage([`${caster.name}は ${spell.name}を となえた！\nなかま ぜんいんの HPが かんぜんに かいふくした！`]);
+      } else {
+        state.party.forEach((m) => {
+          if (m.hp > 0) m.hp = Math.min(m.maxHp, m.hp + spell.value);
+        });
+        this.showPlainMessage([`${caster.name}は ${spell.name}を となえた！\nなかま ぜんいんの HPが かいふくした！`]);
+      }
+      return;
+    }
+
+    if (spell.id === 'rula') {
+      this.castRula(caster, spell);
+      return;
+    }
+    if (spell.id === 'remito') {
+      this.castRemito(caster, spell);
+      return;
+    }
+    if (spell.id === 'tohero') {
+      caster.mp -= spell.mp;
+      state.toheroSteps = 100;
+      AudioManager.playSe(this, 'magic_cast');
+      this.showPlainMessage([`${caster.name}は ${spell.name}を となえた！\nまものが ちかづかなくなった！`]);
+      return;
+    }
+    if (spell.id === 'tramana') {
+      caster.mp -= spell.mp;
+      AudioManager.playSe(this, 'magic_cast');
+      this.showPlainMessage([`${caster.name}は ${spell.name}を となえた！\nダメージゾーンから みをまもる じゅもんを はった！`]);
+      return;
+    }
+
+    this.showPlainMessage(['ここでは つかえない！']);
+  }
+
+  // 旧版のルーラ(訪問済みの町へのワープ)を移植。神父で「おいのり(セーブ)」した
+  // 町がstate.rulaDestinationsに登録される(FieldScene.openPriestMenu参照)。
+  private castRula(caster: PartyMember, spell: SpellDef): void {
+    const mapId = this.map.id;
+    if (mapId.includes('dungeon') || mapId.includes('tower') || mapId.includes('demon') || mapId.includes('shrine')) {
+      this.showPlainMessage(['しかし ここでは つかえなかった。\nルーラは フィールドや まちで つかえます。']);
+      return;
+    }
+    const state = GameState.instance;
+    const destKeys = Object.keys(state.rulaDestinations);
+    if (destKeys.length === 0) {
+      this.showPlainMessage(['行ける場所が まだ ありません。\n神父のいる町を 訪れると\nルーラで 飛べるように なります！']);
+      return;
+    }
+    this.showPlainMessage([`${caster.name}は ${spell.name}を となえた！\nどこへ 飛びますか？`], () => {
+      this.openListMenu([...destKeys.map((k) => state.rulaDestinations[k].name), 'やめる'], (idx) => {
+        if (idx >= destKeys.length) return;
+        const dest = state.rulaDestinations[destKeys[idx]];
+        caster.mp -= spell.mp;
+        AudioManager.playSe(this, 'magic_cast');
+        this.scene.start('Field', { mapId: destKeys[idx], x: dest.x, y: dest.y });
+      });
+    });
+  }
+
+  // 旧版のレミト(ダンジョン脱出)を移植。直前にいたフィールドマップへ戻す。
+  private castRemito(caster: PartyMember, spell: SpellDef): void {
+    const mapId = this.map.id;
+    const usable = mapId.includes('dungeon') || mapId.includes('cave') || mapId.includes('tower') || mapId.includes('demon') || mapId.includes('shrine');
+    if (!usable) {
+      this.showPlainMessage(['しかし ここでは つかえなかった。\nレミトは ダンジョンや たいせつな しせつの 中で つかえます。']);
+      return;
+    }
+    const state = GameState.instance;
+    const dest = state.lastFieldPos ?? { mapId: 'map_field_2_2', x: 23, y: 23 };
+    caster.mp -= spell.mp;
+    AudioManager.playSe(this, 'magic_cast');
+    this.showPlainMessage([`${caster.name}は ${spell.name}を となえた！\nダンジョンから だしゅつした！`], () => {
+      this.scene.start('Field', { mapId: dest.mapId, x: dest.x, y: dest.y });
+    });
+  }
+
+  // ── どうぐ ────────────────────────────────────────────────────
+  private openFieldItemMenu(): void {
+    const state = GameState.instance;
+    this.openListMenu([...state.party.map((m) => m.name), 'やめる'], (idx) => {
+      if (idx >= state.party.length) return;
+      const owner = state.party[idx];
+      if (owner.inventory.length === 0) {
+        this.showPlainMessage(['なにも もっていない！']);
+        return;
+      }
+      this.openListMenu([...owner.inventory.map((id) => ITEMS[id]?.name ?? id), 'やめる'], (iIdx) => {
+        if (iIdx >= owner.inventory.length) return;
+        this.useFieldItem(owner, iIdx);
+      });
+    });
+  }
+
+  // 旧版のopenMainMenu()内、どうぐ使用(つかう)の分岐をitem.effect別に移植したもの。
+  private useFieldItem(owner: PartyMember, itemIndex: number): void {
+    const state = GameState.instance;
+    const itemId = owner.inventory[itemIndex];
+    const item = ITEMS[itemId];
+    if (!item) return;
+    if (item.type !== 'tool' || item.effect === 'reveal' || item.effect === 'unlock' || item.effect === 'unlock_all') {
+      this.showPlainMessage(['ここでは つかえない！']);
+      return;
+    }
+
+    if (item.effect === 'warp_town') {
+      const dest = state.lastSavePos;
+      if (!dest) {
+        this.showPlainMessage(['まだ セーブポイントが ありません。']);
+        return;
+      }
+      owner.inventory.splice(itemIndex, 1);
+      AudioManager.playSe(this, 'magic_cast');
+      this.showPlainMessage([`${owner.name}は ${item.name}を つかった！\nまぶしい ひかりに つつまれ\nセーブポイントへ もどってきた！`], () => {
+        this.scene.start('Field', { mapId: dest.mapId, x: dest.x, y: dest.y });
+      });
+      return;
+    }
+    if (item.effect === 'enc_down') {
+      owner.inventory.splice(itemIndex, 1);
+      state.toheroSteps = 100;
+      AudioManager.playSe(this, 'magic_cast');
+      this.showPlainMessage([`${owner.name}は ${item.name}を つかった！\nまものが ちかづかなくなった！`]);
+      return;
+    }
+    if (item.effect === 'enc_up') {
+      owner.inventory.splice(itemIndex, 1);
+      state.encounterUpSteps = 100;
+      AudioManager.playSe(this, 'magic_cast');
+      this.showPlainMessage([`${owner.name}は ${item.name}を つかった！\nまものが よってきやすくなった……`]);
+      return;
+    }
+    const statEffects: Record<string, { label: string; amount: number; hp?: boolean; mp?: boolean }> = {
+      at_plus: { label: 'ちから', amount: 3 },
+      def_plus: { label: 'まもり', amount: 3 },
+      spd_plus: { label: 'すばやさ', amount: 3 },
+      hp_plus: { label: 'さいだいHP', amount: 10, hp: true },
+      mp_plus: { label: 'さいだいMP', amount: 5, mp: true },
+      life_nut: { label: 'さいだいHP', amount: 30, hp: true },
+    };
+    const statEffect = item.effect ? statEffects[item.effect] : undefined;
+    if (statEffect) {
+      this.openListMenu([...state.party.map((m) => m.name), 'やめる'], (tIdx) => {
+        if (tIdx >= state.party.length) return;
+        const target = state.party[tIdx];
+        owner.inventory.splice(itemIndex, 1);
+        AudioManager.playSe(this, 'heal');
+        if (item.effect === 'at_plus') target.atk += statEffect.amount;
+        else if (item.effect === 'def_plus') target.def += statEffect.amount;
+        else if (item.effect === 'spd_plus') target.spd += statEffect.amount;
+        else if (statEffect.hp) {
+          target.maxHp += statEffect.amount;
+          target.hp = Math.min(target.maxHp, target.hp + statEffect.amount);
+        } else if (statEffect.mp) {
+          target.maxMp += statEffect.amount;
+          target.mp = Math.min(target.maxMp, target.mp + statEffect.amount);
+        }
+        this.showPlainMessage([`${target.name}の ${statEffect.label}が ${statEffect.amount} あがった！`]);
+      });
+      return;
+    }
+
+    this.openListMenu([...state.party.map((m) => m.name), 'やめる'], (tIdx) => {
+      if (tIdx >= state.party.length) return;
+      const target = state.party[tIdx];
+      if (item.effect === 'revive') {
+        if (target.hp > 0) {
+          this.showPlainMessage(['しかし なにも おこらなかった。']);
+          return;
+        }
+        owner.inventory.splice(itemIndex, 1);
+        target.hp = Math.floor(target.maxHp / 2);
+        AudioManager.playSe(this, 'heal');
+        this.showPlainMessage([`${target.name}は いきかえった！`]);
+        return;
+      }
+      if (target.hp <= 0) {
+        this.showPlainMessage(['しんでいる なかまには きかない！']);
+        return;
+      }
+      owner.inventory.splice(itemIndex, 1);
+      AudioManager.playSe(this, 'heal');
+      if (item.effect === 'cure_poison' || item.effect === 'cure_paralyze') {
+        this.showPlainMessage([`${target.name}に つかった！\nしかし とくに いじょうは なかった。`]);
+      } else if (item.effect === 'mp_recovery') {
+        const mv = item.value ?? 15;
+        target.mp = Math.min(target.maxMp, target.mp + mv);
+        this.showPlainMessage([`${target.name}の MPが ${mv} かいふくした！`]);
+      } else {
+        const hv = item.value ?? 30;
+        target.hp = Math.min(target.maxHp, target.hp + hv);
+        this.showPlainMessage([`${target.name}の HPが かいふくした！`]);
+      }
+    });
+  }
+
+  // ── つよさ ────────────────────────────────────────────────────
+  private openStatusView(): void {
+    const state = GameState.instance;
+    this.openListMenu([...state.party.map((m) => m.name), 'やめる'], (idx) => {
+      if (idx >= state.party.length) return;
+      const m = state.party[idx];
+      const nextReq = reqExpForLevel(m.level + 1);
+      const eq = (id: string | null) => (id ? ITEMS[id]?.name ?? '？' : 'なし');
+      const lines = [
+        `${m.name}(${m.job}) Lv${m.level}`,
+        `HP ${m.hp}/${m.maxHp}　MP ${m.mp}/${m.maxMp}`,
+        `こうげき力 ${effectiveAtk(m)}　しゅびりょく ${effectiveDef(m)}　すばやさ ${m.spd}`,
+        `つぎのレベルまで ${Math.max(0, nextReq - m.exp)}`,
+        `武器:${eq(m.equipment.weapon)} 防具:${eq(m.equipment.armor)}`,
+        `盾:${eq(m.equipment.shield)} 兜:${eq(m.equipment.helmet)} 装飾品:${eq(m.equipment.accessory)}`,
+      ];
+      this.showPlainMessage([lines.join('\n')], () => this.openStatusView());
+    });
+  }
+
   // ── 装備メニュー ──────────────────────────────────────────────
   // 旧版の「もちもの→そうび」フロー(キャラ選択→アイテム選択→そうび実行、
   // canEquip()による職業別の装備可否判定込み)を移植したもの。旧版はショップ内
   // だけでなくフィールド上の「もちもの」コマンドからも開けたため、v3では
-  // フィールド上でMキーを押すといつでも開けるようにしている。
+  // フィールド上のメインメニュー(M)の「そうび」からいつでも開けるようにしている。
   private equipMenuOpen = false;
   private equipStage: 'member' | 'item' = 'member';
   private equipMemberIndex = 0;

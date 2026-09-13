@@ -16,6 +16,20 @@ export class GameState {
   posX = 0;
   posY = 0;
 
+  // ルーラ(テレポート呪文)の目的地一覧。旧版のpartyData.flags.rura_destinationsを
+  // 移植したもの。神父で「おいのり(セーブ)」した町が登録される。
+  rulaDestinations: Record<string, { x: number; y: number; name: string }> = {};
+  // レミト(ダンジョン脱出)の脱出先。直前にいたフィールドマップの位置を記録する
+  // (旧版のpartyData.last_field_pos)。
+  lastFieldPos: { mapId: string; x: number; y: number } | null = null;
+  // キメラのつばさの帰還先。神父で「おいのり(セーブ)」した位置を記録する
+  // (旧版のpartyData.last_save_pos)。
+  lastSavePos: { mapId: string; x: number; y: number } | null = null;
+  // トヘロ/トヘロスの水によるエンカウント抑制の残り歩数(旧版のtohero_steps)。
+  toheroSteps = 0;
+  // においぶくろ等によるエンカウント増加の残り歩数(旧版のencounter_up_steps)。
+  encounterUpSteps = 0;
+
   // 撃破済みボスNPCの記録。`${mapId}:${tileX},${tileY}`のキーで管理する
   // (旧版はpartyData.flags['def_'+map+'_'+key]=trueで永続化していたが、
   // v3はセーブ機能が未実装のため今はこのセッション内メモリのみ)。
@@ -38,6 +52,12 @@ export class GameState {
     this.currentMapId = 'map_town_01';
     this.posX = 10;
     this.posY = 18;
+    // 旧版は初回起動時に城下町エニシアを常にルーラ目的地として登録していた。
+    this.rulaDestinations = { map_town_01: { x: 10, y: 18, name: '城下町エニシア' } };
+    this.lastFieldPos = null;
+    this.lastSavePos = null;
+    this.toheroSteps = 0;
+    this.encounterUpSteps = 0;
   }
 
   markNpcDefeated(key: string): void {
