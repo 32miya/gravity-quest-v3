@@ -1,10 +1,13 @@
+import { ENTITY_DIALOGUE } from './entityDialogue';
 import type { FieldMapDef, RawMapFile } from './types';
 
 // 旧版を実機起動して集めた本物のマップデータ(public/data/maps.json)を
 // 一度だけ読み込み、FieldMapDefへ変換してキャッシュするレジストリ。
-// NPCの「message」は旧版では巨大なid文字列マッチのディスパッチ(数千行)が
-// 個別に台詞を持たせている構造で、それ自体は別スコープの移植作業のため、
-// ここでは name から生成する仮メッセージで代用する。
+// NPCの「message」は旧版では大半がid文字列マッチの巨大な個別ディスパッチ
+// (数千行)で台詞を持たせている構造で、それ自体の移植は別スコープの今後の
+// 課題。ただしその個別分岐に該当しない場合の「汎用フォールバック台詞」
+// (ENTITY_DIALOGUE、旧版のexternalEntitiesDataを実機起動して移植した本物の
+// テキスト)に一致するidだけは実際の台詞を表示できるため、それを優先する。
 class MapRegistryImpl {
   private raw: RawMapFile | null = null;
   private cache = new Map<string, FieldMapDef>();
@@ -41,13 +44,16 @@ class MapRegistryImpl {
       widthTiles: entry.width,
       heightTiles: entry.height,
       tiles: entry.tiles,
-      npcs: entry.npcs.map((n) => ({
-        id: n.id,
-        name: n.name,
-        tileX: n.tileX,
-        tileY: n.tileY,
-        message: '……。',
-      })),
+      npcs: entry.npcs.map((n) => {
+        const dialogue = ENTITY_DIALOGUE[n.id];
+        return {
+          id: n.id,
+          name: dialogue?.name ?? n.name,
+          tileX: n.tileX,
+          tileY: n.tileY,
+          message: dialogue?.msg ?? '……。',
+        };
+      }),
       exits: entry.exits,
       encounterMonsterIds: entry.encounters,
     };
