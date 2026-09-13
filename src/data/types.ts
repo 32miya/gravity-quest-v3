@@ -2,7 +2,19 @@
 // 旧版(index.html)ではmasterData.monsters等がゆるい構造のオブジェクトだったが、
 // ここでは型を明示し、存在しないプロパティへのアクセスをコンパイル時に検出できるようにする。
 
+// 旧版のdata-party(新規ゲーム開始時の初期パーティJSON)をそのまま移植した構造。
+// atk/defは「素の値」で、実戦闘での有効値は装備のpowerを加算して求める
+// (旧版のgetAtk()/getDef()と同じ計算。src/battle/stats.ts参照)。
+export interface EquipmentSlots {
+  weapon: string | null;
+  armor: string | null;
+  shield: string | null;
+  helmet: string | null;
+  accessory: string | null;
+}
+
 export interface PartyMember {
+  id: string;
   name: string;
   job: string;
   level: number;
@@ -12,6 +24,38 @@ export interface PartyMember {
   maxMp: number;
   atk: number;
   def: number;
+  spd: number;
+  exp: number;
+  equipment: EquipmentSlots;
+  inventory: string[]; // 旧版はアイテムを個人所持する(共有バッグではない)
+  spells: string[]; // SpellDef.id の配列
+}
+
+export type ItemType = 'weapon' | 'armor' | 'shield' | 'helmet' | 'accessory' | 'tool';
+
+export interface ItemDef {
+  id: string;
+  name: string;
+  type: ItemType;
+  price: number;
+  power?: number; // weapon/armor/shield/helmet
+  effect?: string; // tool/accessoryの効果種別(例: hp_recovery, str_up)
+  value?: number; // toolの効果量(例: HP回復量)
+  desc: string;
+}
+
+export type SpellType = 'attack' | 'heal' | 'support' | 'field';
+export type SpellTarget = 'enemy' | 'enemies' | 'ally' | 'allies' | 'self';
+
+export interface SpellDef {
+  id: string;
+  name: string;
+  type: SpellType;
+  target: SpellTarget;
+  mp: number;
+  value: number;
+  desc: string;
+  element: string;
 }
 
 export interface MonsterDef {

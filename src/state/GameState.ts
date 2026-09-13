@@ -1,3 +1,4 @@
+import { createStartingParty } from '../data/party';
 import type { PartyMember, GameFlags } from '../data/types';
 
 // 旧版の巨大なグローバル変数群(partyData/state/currentMap等、index.html内で
@@ -21,9 +22,9 @@ export class GameState {
   }
 
   startNewGame(heroName: string): void {
-    this.party = [
-      { name: heroName || 'ゆうしゃ', job: '勇者', level: 1, hp: 20, maxHp: 20, mp: 5, maxMp: 5, atk: 6, def: 4 },
-    ];
+    // 旧版のdata-party(4人パーティ: 勇者/戦士/僧侶/魔法使い、実装備・実呪文込み)
+    // をそのまま移植。src/data/party.ts参照。
+    this.party = createStartingParty(heroName);
     this.gold = 50;
     this.exp = 0;
     this.flags = {};

@@ -1,0 +1,78 @@
+import type { PartyMember } from './types';
+
+// 旧版の<script id="data-party">(新規ゲーム開始時に読み込まれる初期パーティ
+// JSON、CDN非依存のローカル埋め込みデータ)をそのまま移植した4人パーティ。
+// 主人公(p01)の名前だけは旧版と同様、プレイヤーが名前入力した値で上書きする
+// (GameState.startNewGame参照)。
+export function createStartingParty(heroName: string): PartyMember[] {
+  return [
+    {
+      id: 'p01',
+      name: heroName || 'ゆうしゃ',
+      job: '勇者',
+      level: 1,
+      hp: 35,
+      maxHp: 35,
+      mp: 20,
+      maxMp: 20,
+      atk: 10,
+      def: 5,
+      spd: 8,
+      exp: 0,
+      equipment: { weapon: 'w03', armor: 'a02', shield: 's01', helmet: 'h01', accessory: null },
+      inventory: ['i01'],
+      spells: ['hoim', 'rula', 'meran'],
+    },
+    {
+      id: 'p02',
+      name: 'ライアン',
+      job: '戦士',
+      level: 1,
+      hp: 40,
+      maxHp: 40,
+      mp: 0,
+      maxMp: 0,
+      atk: 12,
+      def: 8,
+      spd: 4,
+      exp: 0,
+      equipment: { weapon: 'w04', armor: 'a03', shield: null, helmet: null, accessory: null },
+      inventory: [],
+      spells: [],
+    },
+    {
+      id: 'p03',
+      name: 'クリフト',
+      job: '僧侶',
+      level: 1,
+      hp: 25,
+      maxHp: 25,
+      mp: 30,
+      maxMp: 30,
+      atk: 5,
+      def: 4,
+      spd: 6,
+      exp: 0,
+      equipment: { weapon: 'w02', armor: 'a01', shield: null, helmet: null, accessory: null },
+      inventory: ['i01'],
+      spells: ['hoim', 'behoim', 'skala', 'zaorn'],
+    },
+    {
+      id: 'p04',
+      name: 'ブライ',
+      job: '魔法使い',
+      level: 1,
+      hp: 20,
+      maxHp: 20,
+      mp: 40,
+      maxMp: 40,
+      atk: 3,
+      def: 3,
+      spd: 10,
+      exp: 0,
+      equipment: { weapon: 'w01', armor: 'a01', shield: null, helmet: null, accessory: null },
+      inventory: [],
+      spells: ['meran', 'hyadon', 'bagis', 'merami'],
+    },
+  ];
+}
