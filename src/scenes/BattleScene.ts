@@ -149,7 +149,58 @@ export class BattleScene extends Phaser.Scene {
     this.updateHpDisplay();
     this.updatePartyStatus();
     this.log(`${this.monster.name}が あらわれた！`);
-    this.time.delayedCall(700, () => this.startRound());
+
+    if (this.defeatKey) {
+      // ボス戦のみ、旧版のplayBossEntranceEffect()(画面暗転→ボス名フラッシュ)を再現する。
+      this.playBossEntranceEffect(this.monster.id === 'boss_maou', () => this.startRound());
+    } else {
+      this.time.delayedCall(700, () => this.startRound());
+    }
+  }
+
+  // 旧版のplayBossEntranceEffect()を移植したもの。画面を暗転させ、ボス名を
+  // フラッシュ表示してから通常の戦闘進行に戻る。
+  private playBossEntranceEffect(isFinal: boolean, onComplete: () => void): void {
+    const { width, height } = this.scale;
+    const overlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0).setDepth(100);
+    this.tweens.add({ targets: overlay, alpha: isFinal ? 0.85 : 0.75, duration: 300 });
+    this.time.delayedCall(350, () => {
+      AudioManager.playSe(this, 'level_up');
+      const color = isFinal ? '#ff4444' : '#ff8800';
+      const nameText = this.add
+        .text(width / 2, height / 2 - 10, this.monster.name, { fontSize: '22px', color, fontStyle: 'bold' })
+        .setOrigin(0.5)
+        .setAlpha(0)
+        .setDepth(101);
+      const subText = this.add
+        .text(width / 2, height / 2 + 20, isFinal ? '── 最終決戦 ──' : '── ボス出現 ──', { fontSize: '12px', color: '#ffcccc' })
+        .setOrigin(0.5)
+        .setAlpha(0)
+        .setDepth(101);
+      this.tweens.add({ targets: [nameText, subText], alpha: 1, duration: 250 });
+      this.time.delayedCall(1200, () => {
+        this.tweens.add({
+          targets: [nameText, subText],
+          alpha: 0,
+          duration: 300,
+          onComplete: () => {
+            nameText.destroy();
+            subText.destroy();
+          },
+        });
+        this.time.delayedCall(300, () => {
+          this.tweens.add({
+            targets: overlay,
+            alpha: 0,
+            duration: 500,
+            onComplete: () => {
+              overlay.destroy();
+              onComplete();
+            },
+          });
+        });
+      });
+    });
   }
 
   private get party(): PartyMember[] {
@@ -313,6 +364,7 @@ export class BattleScene extends Phaser.Scene {
     else if (result.elemResult === 'resist') msg += `\n手ごたえが うすい……`;
     this.log(msg);
     this.punchMonster();
+    if (result.isCritical) this.playCriticalEffect();
     this.time.delayedCall(800, () => this.afterActorTurn());
   }
 
@@ -438,6 +490,31 @@ export class BattleScene extends Phaser.Scene {
     });
   }
 
+  // 旧版のcameraPunch()(強打の際、画面をわずかにズームさせる演出)を移植したもの。
+  private cameraPunch(scale = 1.07, duration = 220): void {
+    const cam = this.cameras.main;
+    this.tweens.add({
+      targets: cam,
+      zoom: scale,
+      duration: Math.round(duration * 0.4),
+      ease: 'Sine.easeOut',
+      yoyo: true,
+      onComplete: () => cam.setZoom(1),
+    });
+  }
+
+  // 旧版のplayCriticalEffect()(白フラッシュ+カメラパンチ)を移植したもの。
+  private playCriticalEffect(): void {
+    this.cameras.main.flash(150, 255, 255, 255);
+    this.cameraPunch(1.05, 200);
+  }
+
+  // 旧版のplayEnemyAttackEffect()(画面揺れ+赤フラッシュ)を移植したもの。
+  private playEnemyAttackEffect(): void {
+    this.cameras.main.shake(300, 0.006);
+    this.cameras.main.flash(180, 200, 30, 30);
+  }
+
   // ── モンスターのターン ──────────────────────────────────────────
   private monsterTurn(): void {
     this.clearMenu();
@@ -452,6 +529,7 @@ export class BattleScene extends Phaser.Scene {
     } else {
       target.hp = Math.max(0, target.hp - result.value);
       this.log(`${this.monster.name}の こうげき！\n${target.name}は ${result.value}の ダメージを うけた！`);
+      this.playEnemyAttackEffect();
 
       // 物理反射装備(はぐれメタルの鎧「刃」等)を持つ場合、受けたダメージの一部を跳ね返す。
       const reflectPct = getPhysicalReflectPct(target.equipment);
