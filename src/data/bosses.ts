@@ -74,3 +74,33 @@ export function resolveDynamicBoss(id: string, heroLevel: number): MonsterDef | 
 export function isBossNpcId(id: string): boolean {
   return id in BOSSES || id === 'boss_maou' || id === 'boss_sky';
 }
+
+// 旧版の_GQ_FLAGS(ふっかつのじゅもんに符号化される27ビット固定フラグ一覧)から、
+// 各ボス撃破時に実際に立てられるフラグ名をそのまま移植したもの。ほとんどは
+// `boss_<x>` → `flag_<x>_cleared` の規則的な対応だが、一部は旧版の命名の
+// 揺れ(upper_l→ul、sea_god_statue→sea_god等)をそのまま踏襲している。
+export const BOSS_DEFEAT_FLAG: Record<string, string> = {
+  boss_ancient_guardian: 'flag_ancient_guardian_cleared',
+  boss_archmage: 'flag_archmage_cleared',
+  boss_chaos_dragon: 'flag_chaos_dragon_cleared',
+  boss_crystal_golem: 'flag_crystal_golem_cleared',
+  boss_dark_disciple: 'flag_dark_disciple_cleared',
+  boss_dark_general: 'flag_dark_general_cleared',
+  boss_dc_warden_left: 'flag_dc_warden_left_cleared',
+  boss_dc_warden_right: 'flag_dc_warden_right_cleared',
+  boss_dc_warden_upper_l: 'flag_dc_warden_ul_cleared',
+  boss_dc_warden_upper_r: 'flag_dc_warden_ur_cleared',
+  boss_demon_avatar: 'flag_demon_avatar_cleared',
+  boss_desert_mummy: 'flag_desert_mummy_cleared',
+  boss_dungeon: 'flag_dungeon_cleared',
+  boss_dungeon_lord: 'flag_dungeon_lord_cleared',
+  boss_ice_dragon: 'flag_ice_dragon_cleared',
+  boss_lava_titan: 'flag_lava_titan_cleared',
+  boss_pirate_king: 'flag_pirate_king_cleared',
+  boss_sea_god_statue: 'flag_sea_god_cleared',
+  boss_shadow_knight: 'flag_shadow_knight_cleared',
+  boss_zarmo_lich: 'flag_zarmo_lich_cleared',
+  npc_hidden_boss: 'flag_beaten_secret_boss',
+  boss_sky: 'flag_tower_cleared',
+  boss_maou: 'last_boss_defeated',
+};

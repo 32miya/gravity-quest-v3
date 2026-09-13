@@ -1,14 +1,16 @@
 import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
 import { AudioManager } from '../audio/AudioManager';
+import { tryApplyPassword } from '../save/password';
 
 // 旧版のタイトル画面(はじめから/ぼうけんのしょ/ふっかつのじゅもん/ぼうけんのしょを消す)
-// のうち、この縦切りプロトタイプでは「はじめから」のみ実装する。
-// 他の選択肢はメニューとして表示だけし、未実装であることを明示する。
+// のうち、この縦切りプロトタイプでは「はじめから」と「ふっかつのじゅもん」を実装する。
+// 「ぼうけんのしょ」(localStorageへの自動セーブ/オートロード)は範囲外。
 export class TitleScene extends Phaser.Scene {
   private cursorIndex = 0;
-  private readonly menuLabels = ['はじめから', 'ぼうけんのしょ (未実装)', 'ふっかつのじゅもん (未実装)'];
+  private readonly menuLabels = ['はじめから', 'ぼうけんのしょ (未実装)', 'ふっかつのじゅもん'];
   private menuTexts: Phaser.GameObjects.Text[] = [];
+  private noticeText?: Phaser.GameObjects.Text;
 
   constructor() {
     super('Title');
@@ -36,6 +38,13 @@ export class TitleScene extends Phaser.Scene {
     );
 
     this.updateCursor();
+
+    this.noticeText = this.add
+      .text(width / 2, height * 0.55 + this.menuLabels.length * 30 + 16, '', {
+        fontSize: '12px',
+        color: '#ff8080',
+      })
+      .setOrigin(0.5);
 
     const keyboard = this.input.keyboard;
     if (keyboard) {
@@ -73,7 +82,15 @@ export class TitleScene extends Phaser.Scene {
     if (this.cursorIndex === 0) {
       GameState.instance.startNewGame('ゆうしゃ');
       this.scene.start('Field');
+    } else if (this.cursorIndex === 2) {
+      const input = window.prompt('ふっかつのじゅもんを にゅうりょくしてください。');
+      if (input === null) return;
+      if (tryApplyPassword(input)) {
+        this.scene.start('Field');
+      } else if (this.noticeText) {
+        this.noticeText.setText('じゅもんが ちがいます。');
+      }
     }
-    // 他の選択肢は縦切りプロトタイプの範囲外のため何もしない
+    // 「ぼうけんのしょ」は縦切りプロトタイプの範囲外のため何もしない
   }
 }

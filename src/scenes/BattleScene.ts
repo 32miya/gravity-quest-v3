@@ -1,7 +1,8 @@
 import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
 import { MONSTERS } from '../data/monsters';
-import { BOSSES, resolveDynamicBoss } from '../data/bosses';
+import { BOSSES, BOSS_DEFEAT_FLAG, resolveDynamicBoss } from '../data/bosses';
+import { SUBQUEST_MONSTERS } from '../data/subquests';
 import { ITEMS } from '../data/items';
 import { SPELLS } from '../data/spells';
 import { effectiveAtk, effectiveDef, mostInjuredAlly, deadAlly } from '../battle/stats';
@@ -43,13 +44,34 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private defeatKey?: string;
+  private onVictoryFlag?: string;
+  private rewardItemId?: string;
+  private rewardSpellName?: string;
+  private rewardSpellJob?: string;
 
-  init(data: { monsterId: string; defeatKey?: string }): void {
+  init(data: {
+    monsterId: string;
+    defeatKey?: string;
+    onVictoryFlag?: string;
+    rewardItemId?: string;
+    rewardSpellName?: string;
+    rewardSpellJob?: string;
+  }): void {
     const heroLevel = (GameState.instance.party.find((m) => m.hp > 0) ?? GameState.instance.party[0])?.level ?? 1;
     this.monster =
-      resolveDynamicBoss(data.monsterId, heroLevel) ?? BOSSES[data.monsterId] ?? MONSTERS[data.monsterId] ?? MONSTERS.slime;
+      resolveDynamicBoss(data.monsterId, heroLevel) ??
+      BOSSES[data.monsterId] ??
+      SUBQUEST_MONSTERS[data.monsterId] ??
+      MONSTERS[data.monsterId] ??
+      MONSTERS.slime;
     this.monsterHp = this.monster.maxHp;
     this.defeatKey = data.defeatKey;
+    // ボスは旧版の_GQ_FLAGSと同じ実際のフラグ名を撃破時に立てる(サブクエストの
+    // 個別フラグ/報酬が指定されていればそちらを優先する)。
+    this.onVictoryFlag = data.onVictoryFlag ?? BOSS_DEFEAT_FLAG[data.monsterId];
+    this.rewardItemId = data.rewardItemId;
+    this.rewardSpellName = data.rewardSpellName;
+    this.rewardSpellJob = data.rewardSpellJob;
     this.busy = false;
     this.cursorIndex = 0;
     this.turnIndex = 0;
@@ -389,6 +411,24 @@ export class BattleScene extends Phaser.Scene {
       }
     }
     if (this.defeatKey) state.markNpcDefeated(this.defeatKey);
+    if (this.onVictoryFlag) state.flags[this.onVictoryFlag] = true;
+
+    if (this.rewardItemId) {
+      const item = ITEMS[this.rewardItemId];
+      const target = state.party.find((m) => m.inventory.length < 8 && m.hp > 0) ?? state.party[0];
+      if (target.inventory.length < 8) target.inventory.push(this.rewardItemId);
+      else target.inventory[0] = this.rewardItemId;
+      if (item) messages.push(`『${item.name}』を てにいれた！`);
+    }
+    if (this.rewardSpellName) {
+      const found = Object.values(SPELLS).find((s) => s.name === this.rewardSpellName);
+      const learner = state.party.find((m) => m.job === this.rewardSpellJob) ?? state.party[0];
+      if (found && !learner.spells.includes(found.id)) {
+        learner.spells.push(found.id);
+        messages.push(`${learner.name}は 究極魔法『${found.name}』を\nおぼえた！`);
+      }
+    }
+
     this.updatePartyStatus();
     this.showVictorySequence(messages, 0);
   }

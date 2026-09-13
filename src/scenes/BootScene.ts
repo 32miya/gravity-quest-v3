@@ -3,6 +3,7 @@ import { buildTileAtlas, generateTileTextures } from '../render/TileTextures';
 import { MapRegistry } from '../data/MapRegistry';
 import { MONSTERS } from '../data/monsters';
 import { BOSSES } from '../data/bosses';
+import { SUBQUEST_MONSTERS } from '../data/subquests';
 import { AudioManager } from '../audio/AudioManager';
 import type { RawMapFile } from '../data/types';
 
@@ -63,6 +64,9 @@ export class BootScene extends Phaser.Scene {
     });
     this.load.image('boss_maou', 'assets/bosses/boss_maou.png');
     this.load.image('boss_sky', 'assets/bosses/boss_sky.png');
+
+    // サブクエスト専用モンスター(src/data/subquests.ts参照)。
+    Object.keys(SUBQUEST_MONSTERS).forEach((id) => this.load.image(id, `assets/bosses/${id}.png`));
 
     // 旧版を実機起動しCDN取得+手続き生成+maps_override.js適用まで完了させた
     // 最終状態のexternalMapDataをダンプ・変換した本物のマップデータ(184枚中172枚。

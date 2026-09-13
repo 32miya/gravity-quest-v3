@@ -5,13 +5,23 @@ import { isSolidTile } from '../data/tileIds';
 import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE } from '../render/TileTextures';
 import { MONSTERS } from '../data/monsters';
 import { isBossNpcId } from '../data/bosses';
+import { isSubquestBattleNpc, SUBQUEST_BATTLES } from '../data/subquests';
 import { AudioManager } from '../audio/AudioManager';
-import { getItemShopStock, getWeaponShopStock, isShopNpc, isWeaponShopNpc } from '../data/shops';
+import { getItemShopStock, getWeaponShopStock, isPriestNpc, isShopNpc, isWeaponShopNpc } from '../data/shops';
 import { equipItem } from '../battle/equip';
 import { ITEMS } from '../data/items';
-import type { FieldMapDef, ItemDef, PartyMember, TownNpc } from '../data/types';
+import { encodeSave, formatPassword } from '../save/password';
+import type { EquipmentSlots, FieldMapDef, ItemDef, PartyMember, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
+
+interface SellEntry {
+  owner: PartyMember;
+  itemId: string;
+  invIdx: number; // -1なら所持品ではなく装備スロット由来
+  slot: keyof EquipmentSlots | null;
+  item: ItemDef;
+}
 
 interface FieldSceneInitData {
   mapId?: string;
@@ -249,6 +259,7 @@ export class FieldScene extends Phaser.Scene {
   private activeNpcMessages: string[] = [];
   private activeMessagePage = 0;
   private activeNpc?: TownNpc;
+  private showingPassword = false;
   private messageText?: Phaser.GameObjects.Text;
   private messageBg?: Phaser.GameObjects.Rectangle;
 
@@ -289,6 +300,32 @@ export class FieldScene extends Phaser.Scene {
     if (this.activeMessagePage < this.activeNpcMessages.length - 1) {
       this.activeMessagePage++;
       this.renderCurrentPage();
+    } else if (this.activeNpc && !this.showingPassword && isPriestNpc(this.activeNpc.id, this.activeNpc.name)) {
+      // 神父/教会NPCの挨拶を閉じたところで「ふっかつのじゅもん」を発行する
+      // (旧版のeventPriest()の「おいのり(セーブ)」に相当。誰にいつ話しかけても
+      // 同じ進行状況のじゅもんが発行される)。
+      this.showingPassword = true;
+      const code = encodeSave();
+      const formatted = formatPassword(code);
+      try {
+        void navigator.clipboard?.writeText(code);
+      } catch {
+        /* クリップボードが使えない環境では無視 */
+      }
+      this.activeMessagePage = 0;
+      this.activeNpcMessages = [
+        `【${this.activeNpc.name}】\nふっかつのじゅもんを さずけよう。\nひかえて おくのじゃ。\n（自動でクリップボードにも\n　コピーしました）`,
+        formatted,
+      ];
+      this.renderCurrentPage();
+    } else if (this.activeNpc && isSubquestBattleNpc(this.activeNpc.id)) {
+      // サブクエストの戦闘イベント(大富豪カリバン救出/大魔導士ラムダスの試練等)。
+      // NPC自身のidとは別の実際の戦闘モンスターidを使う点がボスと異なる。
+      const npc = this.activeNpc;
+      const battle = SUBQUEST_BATTLES[npc.id];
+      const defeatKey = this.npcKey(npc);
+      this.closeMessage();
+      this.scene.start('Battle', { ...battle, defeatKey });
     } else if (this.activeNpc && isBossNpcId(this.activeNpc.id)) {
       // ボスNPCは名乗り台詞の最終ページを閉じたところで戦闘へ突入する
       // (旧版のcheckAction()内、台詞表示後にexecuteBattle()を呼ぶ流れと同じ)。
@@ -308,30 +345,57 @@ export class FieldScene extends Phaser.Scene {
   }
 
   // ── ショップ ──────────────────────────────────────────────────
-  // 旧版のeventWeaponShop()/eventShop()(かう/うる/やめるのループメニュー)から
-  // 「かう」のみを移植した簡略版。誰が持つかの選択は省略し、所持数が
-  // 8個未満の最初のパーティメンバーへ自動的に入れる。「うる」は今回の
-  // スコープ外の今後の課題。
+  // 旧版のeventWeaponShop()/eventShop()(かう/うる/やめるのループメニュー)を
+  // 移植したもの。誰が持つかの選択は省略し、所持数が8個未満の最初の
+  // パーティメンバーへ自動的に入れる。
   private inShop = false;
+  private shopNpc?: TownNpc;
+  private shopMode: 'top' | 'buy' | 'sell' = 'top';
   private shopStock: ItemDef[] = [];
+  private sellList: SellEntry[] = [];
   private shopTexts: Phaser.GameObjects.Text[] = [];
   private shopCursorIndex = 0;
   private shopMessageBox?: Phaser.GameObjects.Container;
   private shopMessageText?: Phaser.GameObjects.Text;
 
   private openShop(npc: TownNpc): void {
-    const state = GameState.instance;
-    this.shopStock = isWeaponShopNpc(npc.id, npc.name)
-      ? getWeaponShopStock(npc.id, this.map.id, state.flags, state.gold)
-      : getItemShopStock(this.map.id, state.flags, state.gold);
+    this.shopNpc = npc;
     this.inShop = true;
+    this.shopMode = 'top';
+    this.shopCursorIndex = 0;
     this.renderShopMenu();
+  }
+
+  private buildSellList(): SellEntry[] {
+    const entries: SellEntry[] = [];
+    for (const m of GameState.instance.party) {
+      m.inventory.forEach((itemId, invIdx) => {
+        const item = ITEMS[itemId];
+        if (item && item.type !== 'tool' && item.price > 0) entries.push({ owner: m, itemId, invIdx, slot: null, item });
+      });
+      (['weapon', 'armor', 'shield', 'helmet', 'accessory'] as const).forEach((slot) => {
+        const itemId = m.equipment[slot];
+        if (!itemId) return;
+        const item = ITEMS[itemId];
+        if (item && item.price > 0) entries.push({ owner: m, itemId, invIdx: -1, slot, item });
+      });
+    }
+    return entries;
+  }
+
+  private shopLabels(): string[] {
+    if (this.shopMode === 'top') return ['かう', 'うる', 'やめる'];
+    if (this.shopMode === 'buy') return [...this.shopStock.map((it) => `${it.name} (${it.price}G)`), 'もどる'];
+    return [
+      ...this.sellList.map((s) => `${s.owner.name}: ${s.item.name}${s.slot ? '[装]' : ''} (${Math.floor(s.item.price / 2)}G)`),
+      'もどる',
+    ];
   }
 
   private renderShopMenu(): void {
     this.shopTexts.forEach((t) => t.destroy());
     const { height } = this.scale;
-    const labels = [...this.shopStock.map((it) => `${it.name} (${it.price}G)`), 'やめる'];
+    const labels = this.shopLabels();
     const baseY = height - 20 - labels.length * 18;
     this.shopTexts = labels.map((label, i) =>
       this.add
@@ -345,7 +409,7 @@ export class FieldScene extends Phaser.Scene {
 
   private moveShopCursor(delta: number): void {
     if (this.shopMessageBox) return;
-    const n = this.shopStock.length + 1;
+    const n = this.shopLabels().length;
     this.shopCursorIndex = (this.shopCursorIndex + delta + n) % n;
     this.renderShopMenu();
     AudioManager.playSe(this, 'cursor');
@@ -358,24 +422,67 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     AudioManager.playSe(this, 'decision');
-    if (this.shopCursorIndex >= this.shopStock.length) {
-      this.closeShop();
+
+    if (this.shopMode === 'top') {
+      if (this.shopCursorIndex === 0) {
+        const npc = this.shopNpc!;
+        const state = GameState.instance;
+        this.shopStock = isWeaponShopNpc(npc.id, npc.name)
+          ? getWeaponShopStock(npc.id, this.map.id, state.flags, state.gold)
+          : getItemShopStock(this.map.id, state.flags, state.gold);
+        this.shopMode = 'buy';
+        this.shopCursorIndex = 0;
+        this.renderShopMenu();
+      } else if (this.shopCursorIndex === 1) {
+        this.sellList = this.buildSellList();
+        this.shopMode = 'sell';
+        this.shopCursorIndex = 0;
+        this.renderShopMenu();
+      } else {
+        this.closeShop();
+      }
       return;
     }
-    const item = this.shopStock[this.shopCursorIndex];
-    const state = GameState.instance;
-    if (state.gold < item.price) {
-      this.showShopMessage('おかねが たりないようです。');
+
+    if (this.shopMode === 'buy') {
+      if (this.shopCursorIndex >= this.shopStock.length) {
+        this.shopMode = 'top';
+        this.shopCursorIndex = 0;
+        this.renderShopMenu();
+        return;
+      }
+      const item = this.shopStock[this.shopCursorIndex];
+      const state = GameState.instance;
+      if (state.gold < item.price) {
+        this.showShopMessage('おかねが たりないようです。');
+        return;
+      }
+      const buyer = state.party.find((m) => m.inventory.length < 8);
+      if (!buyer) {
+        this.showShopMessage('もちものが いっぱいのようです。');
+        return;
+      }
+      state.gold -= item.price;
+      buyer.inventory.push(item.id);
+      this.showShopMessage(`${buyer.name}は ${item.name}を うけとった。`);
       return;
     }
-    const buyer = state.party.find((m) => m.inventory.length < 8);
-    if (!buyer) {
-      this.showShopMessage('もちものが いっぱいのようです。');
+
+    // shopMode === 'sell'
+    if (this.shopCursorIndex >= this.sellList.length) {
+      this.shopMode = 'top';
+      this.shopCursorIndex = 0;
+      this.renderShopMenu();
       return;
     }
-    state.gold -= item.price;
-    buyer.inventory.push(item.id);
-    this.showShopMessage(`${buyer.name}は ${item.name}を うけとった。`);
+    const sel = this.sellList[this.shopCursorIndex];
+    const half = Math.floor(sel.item.price / 2);
+    if (sel.slot) sel.owner.equipment[sel.slot] = null;
+    else sel.owner.inventory.splice(sel.invIdx, 1);
+    GameState.instance.gold += half;
+    this.sellList = this.buildSellList();
+    if (this.shopCursorIndex >= this.sellList.length) this.shopCursorIndex = Math.max(0, this.sellList.length - 1);
+    this.showShopMessage(`${sel.item.name}を ${half}G で うった。`);
   }
 
   private showShopMessage(text: string): void {
@@ -393,7 +500,10 @@ export class FieldScene extends Phaser.Scene {
 
   private closeShop(): void {
     this.inShop = false;
+    this.shopMode = 'top';
+    this.shopNpc = undefined;
     this.shopStock = [];
+    this.sellList = [];
     this.shopCursorIndex = 0;
     this.shopTexts.forEach((t) => t.destroy());
     this.shopTexts = [];
@@ -408,6 +518,7 @@ export class FieldScene extends Phaser.Scene {
     this.activeNpcMessages = [];
     this.activeMessagePage = 0;
     this.activeNpc = undefined;
+    this.showingPassword = false;
   }
 
   // ── 装備メニュー ──────────────────────────────────────────────

@@ -97,3 +97,8 @@ export function isWeaponShopNpc(id: string, name: string): boolean {
     name.includes('防具屋')
   );
 }
+
+// 旧版のeventPriest()呼び出し判定(id/nameによる神父・教会NPCの検出)を移植。
+export function isPriestNpc(id: string, name: string): boolean {
+  return id.includes('priest') || id.includes('church') || name.includes('神父') || name.includes('神官');
+}
