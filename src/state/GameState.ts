@@ -67,4 +67,28 @@ export class GameState {
   isNpcDefeated(key: string): boolean {
     return this.defeatedNpcKeys.has(key);
   }
+
+  // 旧版のgetSQ/setSQ/isSQDone/advanceSQ/startSQをそのまま移植したもの。
+  // サブストーリー(sq_01〜sq_15)の進行段階をflagsに数値で保存する
+  // (99になった時点で完了とみなす)。src/data/substories.ts参照。
+  getSQ(id: string): number {
+    const v = this.flags[id];
+    return typeof v === 'number' ? v : 0;
+  }
+
+  setSQ(id: string, level: number): void {
+    this.flags[id] = level;
+  }
+
+  isSQDone(id: string): boolean {
+    return this.getSQ(id) >= 99;
+  }
+
+  advanceSQ(id: string, toStep: number): void {
+    if (this.getSQ(id) < toStep && !this.isSQDone(id)) this.setSQ(id, toStep);
+  }
+
+  startSQ(id: string): void {
+    if (this.getSQ(id) === 0) this.setSQ(id, 1);
+  }
 }

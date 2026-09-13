@@ -15,6 +15,7 @@ import { isChestNpc, resolveChestReward } from '../data/chests';
 import { SPELLS } from '../data/spells';
 import { effectiveAtk, effectiveDef } from '../battle/stats';
 import { reqExpForLevel } from '../data/growth';
+import { checkSQ10Unlock, SUBSTORIES } from '../data/substories';
 import type { EquipmentSlots, FieldMapDef, ItemDef, PartyMember, SpellDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
@@ -369,6 +370,7 @@ export class FieldScene extends Phaser.Scene {
           // キメラのつばさの帰還先としても記録する。
           state.rulaDestinations[state.currentMapId] = { x: state.posX, y: state.posY, name: this.map.name };
           state.lastSavePos = { mapId: state.currentMapId, x: state.posX, y: state.posY };
+          checkSQ10Unlock();
         }
         const code = encodeSave();
         const formatted = formatPassword(code);
@@ -751,18 +753,44 @@ export class FieldScene extends Phaser.Scene {
   // ── フィールドのメインメニュー ────────────────────────────────
   // 旧版のopenMainMenu()(はなす/じゅもん/どうぐ/つよさ/ちず/ふしぎな台帳/
   // マジックBOX)のうち、はなす(通常の移動+話しかけで代替済み)以外の
-  // 主要4項目(じゅもん/どうぐ/つよさ/そうび)を移植したもの。
-  // ちず(ワールドマップ表示)・ふしぎな台帳(サブクエスト進行記録)・
-  // マジックBOX(所持品の外部保管庫)は今回のスコープ外。
+  // 主要5項目(じゅもん/どうぐ/つよさ/そうび/台帳)を移植したもの。
+  // ちず(ワールドマップ表示)・マジックBOX(所持品の外部保管庫)は今回のスコープ外。
   private toggleFieldMenu(): void {
     if (this.messageBox || this.inShop || this.equipMenuOpen || this.isMoving || this.listMenuOpen) return;
     AudioManager.playSe(this, 'decision');
-    this.openListMenu(['じゅもん', 'どうぐ', 'つよさ', 'そうび', 'やめる'], (idx) => {
+    this.openListMenu(['じゅもん', 'どうぐ', 'つよさ', 'そうび', '台帳', 'やめる'], (idx) => {
       if (idx === 0) this.openFieldSpellMenu();
       else if (idx === 1) this.openFieldItemMenu();
       else if (idx === 2) this.openStatusView();
       else if (idx === 3) this.toggleEquipMenu();
+      else if (idx === 4) this.openSubstoryLedger();
     });
+  }
+
+  // ── ふしぎな台帳 ──────────────────────────────────────────────
+  // 旧版のopenSubstoryLedger()を移植したもの。15本のサブストーリーを
+  // 一覧表示する(未着手は「？？？？？？？？」で伏せる)。選択肢はなく、
+  // Enterで閉じるだけの一覧専用UI。
+  private openSubstoryLedger(): void {
+    const state = GameState.instance;
+    const lines = SUBSTORIES.map((sq) => {
+      const lv = state.getSQ(sq.id);
+      const done = lv >= 99;
+      const active = lv > 0 && !done;
+      const icon = done ? '○' : active ? '…' : '？';
+      const title = active || done ? sq.title : '？？？？？？？？';
+      const hint = done ? sq.doneText : active ? sq.steps[lv] ?? '進行中…' : null;
+      return hint ? `${icon} ${title}\n　${hint}` : `${icon} ${title}`;
+    });
+    const doneCount = SUBSTORIES.filter((s) => state.isSQDone(s.id)).length;
+    const activeCount = SUBSTORIES.filter((s) => state.getSQ(s.id) > 0 && !state.isSQDone(s.id)).length;
+    const footer = `クリア ${doneCount}/${SUBSTORIES.length}　進行中 ${activeCount}`;
+
+    // 15本+ヘッダーを1画面に収めるのは難しいため、前半/後半の2ページに分けて表示する。
+    const half = Math.ceil(lines.length / 2);
+    const page1 = ['【ふしぎな 台帳】', ...lines.slice(0, half)].join('\n');
+    const page2 = [...lines.slice(half), '', footer].join('\n');
+    this.showPlainMessage([page1, page2]);
   }
 
   // ── じゅもん ──────────────────────────────────────────────────

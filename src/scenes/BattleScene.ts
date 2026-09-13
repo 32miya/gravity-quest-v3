@@ -8,6 +8,7 @@ import { SPELLS } from '../data/spells';
 import { mostInjuredAlly, deadAlly } from '../battle/stats';
 import { applyLevelUps } from '../battle/leveling';
 import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, getPhysicalReflectPct } from '../battle/combat';
+import { handleBossVictorySQ } from '../data/substories';
 import { AudioManager } from '../audio/AudioManager';
 import type { MonsterDef, PartyMember } from '../data/types';
 
@@ -534,6 +535,9 @@ export class BattleScene extends Phaser.Scene {
         messages.push(`${learner.name}は 究極魔法『${found.name}』を\nおぼえた！`);
       }
     }
+    // サブストーリー(sq_01〜15)進行: ボス撃破に直結する段階のみ先行して移植。
+    // src/data/substories.ts参照。
+    messages.push(...handleBossVictorySQ(this.monster.id));
 
     this.updatePartyStatus();
     this.showVictorySequence(messages, 0);
