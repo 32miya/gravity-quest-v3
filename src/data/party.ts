@@ -2,13 +2,16 @@ import type { PartyMember } from './types';
 
 // 旧版の<script id="data-party">(新規ゲーム開始時に読み込まれる初期パーティ
 // JSON、CDN非依存のローカル埋め込みデータ)をそのまま移植した4人パーティ。
-// 主人公(p01)の名前だけは旧版と同様、プレイヤーが名前入力した値で上書きする
-// (GameState.startNewGame参照)。
-export function createStartingParty(heroName: string): PartyMember[] {
+// 旧版は「はじめから」選択時に4人全員分の名前入力(空白なら既定名のまま)を
+// 行うため、v3でも4人分の名前を受け取れるようにしている
+// (TitleScene/GameState.startNewGame参照)。
+export const DEFAULT_PARTY_NAMES = ['ゆうしゃ', 'ライアン', 'クリフト', 'ブライ'];
+
+export function createStartingParty(names: string[] = DEFAULT_PARTY_NAMES): PartyMember[] {
   return [
     {
       id: 'p01',
-      name: heroName || 'ゆうしゃ',
+      name: names[0] || DEFAULT_PARTY_NAMES[0],
       job: '勇者',
       level: 1,
       hp: 35,
@@ -25,7 +28,7 @@ export function createStartingParty(heroName: string): PartyMember[] {
     },
     {
       id: 'p02',
-      name: 'ライアン',
+      name: names[1] || DEFAULT_PARTY_NAMES[1],
       job: '戦士',
       level: 1,
       hp: 40,
@@ -42,7 +45,7 @@ export function createStartingParty(heroName: string): PartyMember[] {
     },
     {
       id: 'p03',
-      name: 'クリフト',
+      name: names[2] || DEFAULT_PARTY_NAMES[2],
       job: '僧侶',
       level: 1,
       hp: 25,
@@ -59,7 +62,7 @@ export function createStartingParty(heroName: string): PartyMember[] {
     },
     {
       id: 'p04',
-      name: 'ブライ',
+      name: names[3] || DEFAULT_PARTY_NAMES[3],
       job: '魔法使い',
       level: 1,
       hp: 20,

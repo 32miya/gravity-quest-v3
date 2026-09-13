@@ -2,6 +2,10 @@ import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
 import { AudioManager } from '../audio/AudioManager';
 import { tryApplyPassword } from '../save/password';
+import { DEFAULT_PARTY_NAMES } from '../data/party';
+
+// 旧版の初期パーティ4人の職業(src/data/party.tsの並び順と対応)。
+const STARTING_JOBS = ['勇者', '戦士', '僧侶', '魔法使い'];
 
 // 旧版のタイトル画面(はじめから/ぼうけんのしょ/ふっかつのじゅもん/ぼうけんのしょを消す)
 // のうち、この縦切りプロトタイプでは「はじめから」と「ふっかつのじゅもん」を実装する。
@@ -83,7 +87,15 @@ export class TitleScene extends Phaser.Scene {
   private confirm(): void {
     AudioManager.playSe(this, 'decision');
     if (this.cursorIndex === 0) {
-      GameState.instance.startNewGame('ゆうしゃ');
+      // 旧版の「はじめから」選択時の名前入力(4人全員、空白なら既定名のまま、
+      // 最大4文字)をそのまま移植したもの。
+      const names = STARTING_JOBS.map((job, i) => {
+        const defaultName = DEFAULT_PARTY_NAMES[i];
+        const input = window.prompt(`${job} の名前を決めてください\n（最大4文字）\n空白で「${defaultName}」`, defaultName);
+        if (input !== null && input.trim() !== '') return input.trim().substring(0, 4);
+        return defaultName;
+      });
+      GameState.instance.startNewGame(names);
       this.scene.start('Field');
     } else if (this.cursorIndex === 2) {
       const input = window.prompt('ふっかつのじゅもんを にゅうりょくしてください。');

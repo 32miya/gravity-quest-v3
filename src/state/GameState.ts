@@ -40,10 +40,10 @@ export class GameState {
     return this._instance;
   }
 
-  startNewGame(heroName: string): void {
+  startNewGame(names?: string[]): void {
     // 旧版のdata-party(4人パーティ: 勇者/戦士/僧侶/魔法使い、実装備・実呪文込み)
     // をそのまま移植。src/data/party.ts参照。
-    this.party = createStartingParty(heroName);
+    this.party = createStartingParty(names);
     this.gold = 50;
     this.exp = 0;
     this.flags = {};
