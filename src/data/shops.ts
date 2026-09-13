@@ -102,3 +102,33 @@ export function isWeaponShopNpc(id: string, name: string): boolean {
 export function isPriestNpc(id: string, name: string): boolean {
   return id.includes('priest') || id.includes('church') || name.includes('神父') || name.includes('神官');
 }
+
+// 旧版のeventInn()呼び出し判定(id/nameによる宿屋NPCの検出)を移植。
+export function isInnNpc(id: string, name: string): boolean {
+  return id.includes('inn') || name.includes('宿屋');
+}
+
+// 旧版のeventInn()内、マップIDのキーワードによる1泊あたりの料金テーブルをそのまま移植。
+export function innPricePerPerson(mapId: string): number {
+  if (
+    mapId.includes('town_02') ||
+    mapId.includes('village_02') ||
+    mapId.includes('bazaar') ||
+    mapId.includes('nord') ||
+    mapId.includes('rosalia')
+  )
+    return 20;
+  if (
+    mapId.includes('town_03') ||
+    mapId.includes('market_02') ||
+    mapId.includes('desert') ||
+    mapId.includes('mountain') ||
+    mapId.includes('coral') ||
+    mapId.includes('oasis') ||
+    mapId.includes('elfheim')
+  )
+    return 30;
+  if (mapId.includes('port') || mapId.includes('snow') || mapId.includes('frost') || mapId.includes('estoria_city')) return 40;
+  if (mapId.includes('last') || mapId.includes('end') || mapId.includes('demon')) return 50;
+  return 10;
+}

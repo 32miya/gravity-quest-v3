@@ -31,6 +31,8 @@ export const SE_FILES: Record<string, string> = {
   heal: 'se_heal.mp3',
   magic_heal: 'se_magic_heal_2.mp3',
   stair: 'se_stair.mp3',
+  inn: 'se_inn.mp3',
+  church: 'se_church.mp3',
 };
 
 class AudioManagerImpl {

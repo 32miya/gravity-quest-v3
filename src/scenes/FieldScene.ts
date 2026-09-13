@@ -7,10 +7,11 @@ import { MONSTERS } from '../data/monsters';
 import { isBossNpcId } from '../data/bosses';
 import { isSubquestBattleNpc, SUBQUEST_BATTLES } from '../data/subquests';
 import { AudioManager } from '../audio/AudioManager';
-import { getItemShopStock, getWeaponShopStock, isPriestNpc, isShopNpc, isWeaponShopNpc } from '../data/shops';
+import { getItemShopStock, getWeaponShopStock, innPricePerPerson, isInnNpc, isPriestNpc, isShopNpc, isWeaponShopNpc } from '../data/shops';
 import { equipItem } from '../battle/equip';
 import { ITEMS } from '../data/items';
 import { encodeSave, formatPassword } from '../save/password';
+import { isChestNpc, resolveChestReward } from '../data/chests';
 import type { EquipmentSlots, FieldMapDef, ItemDef, PartyMember, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
@@ -96,12 +97,24 @@ export class FieldScene extends Phaser.Scene {
 
     const keyboard = this.input.keyboard;
     if (keyboard) {
-      keyboard.on('keydown-UP', () => (this.inShop ? this.moveShopCursor(-1) : this.equipMenuOpen ? this.moveEquipCursor(-1) : this.tryMove(0, -1)));
-      keyboard.on('keydown-DOWN', () => (this.inShop ? this.moveShopCursor(1) : this.equipMenuOpen ? this.moveEquipCursor(1) : this.tryMove(0, 1)));
+      keyboard.on(
+        'keydown-UP',
+        () => (this.listMenuOpen ? this.moveListMenu(-1) : this.inShop ? this.moveShopCursor(-1) : this.equipMenuOpen ? this.moveEquipCursor(-1) : this.tryMove(0, -1))
+      );
+      keyboard.on(
+        'keydown-DOWN',
+        () => (this.listMenuOpen ? this.moveListMenu(1) : this.inShop ? this.moveShopCursor(1) : this.equipMenuOpen ? this.moveEquipCursor(1) : this.tryMove(0, 1))
+      );
       keyboard.on('keydown-LEFT', () => this.tryMove(-1, 0));
       keyboard.on('keydown-RIGHT', () => this.tryMove(1, 0));
-      keyboard.on('keydown-ENTER', () => (this.inShop ? this.confirmShopMenu() : this.equipMenuOpen ? this.confirmEquipMenu() : this.interact()));
-      keyboard.on('keydown-SPACE', () => (this.inShop ? this.confirmShopMenu() : this.equipMenuOpen ? this.confirmEquipMenu() : this.interact()));
+      keyboard.on(
+        'keydown-ENTER',
+        () => (this.listMenuOpen ? this.confirmListMenu() : this.inShop ? this.confirmShopMenu() : this.equipMenuOpen ? this.confirmEquipMenu() : this.interact())
+      );
+      keyboard.on(
+        'keydown-SPACE',
+        () => (this.listMenuOpen ? this.confirmListMenu() : this.inShop ? this.confirmShopMenu() : this.equipMenuOpen ? this.confirmEquipMenu() : this.interact())
+      );
       keyboard.on('keydown-M', () => this.toggleEquipMenu());
       keyboard.on('keydown-ESC', () => {
         if (this.equipMenuOpen) this.closeEquipMenu();
@@ -192,7 +205,7 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private tryMove(dx: number, dy: number): void {
-    if (this.isMoving || this.messageBox || this.inShop || this.equipMenuOpen) return;
+    if (this.isMoving || this.messageBox || this.inShop || this.equipMenuOpen || this.listMenuOpen) return;
     const state = GameState.instance;
     const nx = state.posX + dx;
     const ny = state.posY + dy;
@@ -247,10 +260,138 @@ export class FieldScene extends Phaser.Scene {
     const target = this.map.npcs.find(
       (n) => this.isNpcActive(n) && Math.abs(n.tileX - state.posX) + Math.abs(n.tileY - state.posY) === 1
     );
-    if (target) {
-      AudioManager.playSe(this, 'decision');
-      this.showMessage(target);
+    if (!target) return;
+    AudioManager.playSe(this, 'decision');
+    // 宝箱・宿屋は旧版のcheckAction()と同じく、NPCの定型セリフを介さず
+    // 直接その場で処理する(宝箱は開封演出のみ、宿屋は動的な料金メッセージのため)。
+    if (isChestNpc(target.id)) {
+      this.openChest(target);
+      return;
     }
+    if (isInnNpc(target.id, target.name)) {
+      this.startInnFlow(target);
+      return;
+    }
+    this.showMessage(target);
+  }
+
+  // ── 宝箱 ──────────────────────────────────────────────────────
+  // 旧版のcheckAction()内、宝箱(obj_chest_*)を開けた際の処理を移植したもの。
+  // 所持品に空きのあるメンバーへ渡し、空きがなければ開封済みにせず後で
+  // 再挑戦できるようにする(旧版はマジックBOXへの退避もあるが、v3では未実装のため
+  // 簡略化)。
+  private openChest(npc: TownNpc): void {
+    const key = this.npcKey(npc);
+    const state = GameState.instance;
+    const reward = resolveChestReward(npc.id);
+    if (reward.gold) {
+      state.gold += reward.gold;
+      state.markNpcDefeated(key);
+      this.showPlainMessage([`たからばこを あけた！\n${reward.gold}G を てにいれた！`]);
+      return;
+    }
+    const item = reward.itemId ? ITEMS[reward.itemId] : undefined;
+    if (!item || !reward.itemId) return;
+    const holder = state.party.find((m) => m.inventory.length < 8 && m.hp > 0) ?? state.party.find((m) => m.inventory.length < 8);
+    if (holder) {
+      holder.inventory.push(reward.itemId);
+      state.markNpcDefeated(key);
+      this.showPlainMessage([`たからばこを あけた！\n『${item.name}』を てにいれた！`]);
+    } else {
+      this.showPlainMessage([`たからばこの 中に 『${item.name}』が 見える……\nしかし もちものが いっぱいだ！\nなくなく あきらめた。`]);
+    }
+  }
+
+  // ── 宿屋 ──────────────────────────────────────────────────────
+  // 旧版のeventInn()を移植したもの。マップIDごとの実料金でHP/MPを全回復する。
+  private startInnFlow(npc: TownNpc): void {
+    const state = GameState.instance;
+    const alive = state.party.filter((m) => m.hp > 0);
+    if (alive.length === 0) {
+      this.showPlainMessage(['しかばね は とまれませんよ...']);
+      return;
+    }
+    const price = innPricePerPerson(this.map.id);
+    const cost = alive.length * price;
+    this.showPlainMessage(
+      [`【${npc.name}】\nたびの やどやへ ようこそ。\n１ぱく ひとり ${price}G です。\n（${alive.length}人で ${cost}G）\nおとまりに なりますか？`],
+      () => {
+        this.openListMenu(['はい', 'いいえ'], (idx) => {
+          if (idx !== 0) {
+            this.showPlainMessage(['またの おこしを おまちしております。']);
+            return;
+          }
+          if (state.gold < cost) {
+            this.showPlainMessage(['おかねが たりないようです。']);
+            return;
+          }
+          state.gold -= cost;
+          state.party.forEach((m) => {
+            if (m.hp > 0) {
+              m.hp = m.maxHp;
+              m.mp = m.maxMp;
+            }
+          });
+          AudioManager.playSe(this, 'inn');
+          this.showPlainMessage(['おはようございます。\nHPとMPが ぜんかい しました！\nいってらっしゃいませ！']);
+        });
+      }
+    );
+  }
+
+  // ── 神父/教会 ──────────────────────────────────────────────────
+  // 旧版のeventPriest()のメニュー(おいのり(セーブ)/ふっかつのじゅもん/
+  // いきかえらせる/やめる)を移植したもの。
+  private openPriestMenu(npc: TownNpc): void {
+    this.openListMenu(['おいのり(セーブ)', 'ふっかつのじゅもん', 'いきかえらせる', 'やめる'], (idx) => {
+      const state = GameState.instance;
+      if (idx === 0 || idx === 1) {
+        const code = encodeSave();
+        const formatted = formatPassword(code);
+        try {
+          void navigator.clipboard?.writeText(code);
+        } catch {
+          /* クリップボードが使えない環境では無視 */
+        }
+        const intro =
+          idx === 0
+            ? 'スマホに データを きろくしました。\nねんのため「ふっかつのじゅもん」も\nひかえて おくのじゃ。\n（自動でクリップボードにも\n　コピーしました）'
+            : 'あなたの これまでの ぼうけんを\nひらがなの じゅもんに して おしえよう。\n（自動でクリップボードにも\n　コピーしました）';
+        this.showPlainMessage([`【${npc.name}】\n${intro}`, formatted], () => this.openPriestMenu(npc));
+      } else if (idx === 2) {
+        const dead = state.party.filter((m) => m.hp <= 0);
+        if (dead.length === 0) {
+          this.showPlainMessage(['しんでいる なかまは いませんよ。'], () => this.openPriestMenu(npc));
+          return;
+        }
+        this.openListMenu([...dead.map((m) => m.name), 'やめる'], (dIdx) => {
+          if (dIdx >= dead.length) {
+            this.openPriestMenu(npc);
+            return;
+          }
+          const target = dead[dIdx];
+          const cost = target.level * 10;
+          this.showPlainMessage([`${target.name}を いきかえらせるには\n${cost}G かかりますが よろしいですか？`], () => {
+            this.openListMenu(['はい', 'いいえ'], (yn) => {
+              if (yn !== 0) {
+                this.openPriestMenu(npc);
+                return;
+              }
+              if (state.gold < cost) {
+                this.showPlainMessage(['おかねが たりないようです。'], () => this.openPriestMenu(npc));
+                return;
+              }
+              state.gold -= cost;
+              target.hp = target.maxHp;
+              AudioManager.playSe(this, 'church');
+              this.showPlainMessage([`${target.name}は いきかえった！`], () => this.openPriestMenu(npc));
+            });
+          });
+        });
+      } else {
+        this.showPlainMessage(['かみの ごかごが あらんことを！']);
+      }
+    });
   }
 
   // 旧版は1回の会話でtypeMessage()を複数回呼び、複数ページのメッセージボックスを
@@ -259,15 +400,11 @@ export class FieldScene extends Phaser.Scene {
   private activeNpcMessages: string[] = [];
   private activeMessagePage = 0;
   private activeNpc?: TownNpc;
-  private showingPassword = false;
+  private onMessageClose?: () => void;
   private messageText?: Phaser.GameObjects.Text;
   private messageBg?: Phaser.GameObjects.Rectangle;
 
-  private showMessage(npc: TownNpc): void {
-    this.activeNpcMessages = npc.messages;
-    this.activeMessagePage = 0;
-    this.activeNpc = npc;
-
+  private createMessageBox(): void {
     const { width } = this.scale;
     this.messageBg = this.add.rectangle(0, 0, 0, 0, 0x000000, 0.85).setStrokeStyle(2, 0xffffff);
     this.messageText = this.add.text(0, 0, '', {
@@ -277,6 +414,26 @@ export class FieldScene extends Phaser.Scene {
       wordWrap: { width: width - 48 },
     });
     this.messageBox = this.add.container(0, 0, [this.messageBg, this.messageText]).setScrollFactor(0);
+  }
+
+  private showMessage(npc: TownNpc): void {
+    this.activeNpcMessages = npc.messages;
+    this.activeMessagePage = 0;
+    this.activeNpc = npc;
+    this.onMessageClose = undefined;
+    this.createMessageBox();
+    this.renderCurrentPage();
+  }
+
+  // NPC台詞と紐づかない汎用メッセージ(宿屋の料金確認、宝箱の開封結果等)。
+  // onCloseを渡すと、最終ページを閉じたタイミングで呼ばれる
+  // (宿屋の「はい/いいえ」メニューを続けて開く、といった用途)。
+  private showPlainMessage(pages: string[], onClose?: () => void): void {
+    this.activeNpcMessages = pages;
+    this.activeMessagePage = 0;
+    this.activeNpc = undefined;
+    this.onMessageClose = onClose;
+    this.createMessageBox();
     this.renderCurrentPage();
   }
 
@@ -300,24 +457,12 @@ export class FieldScene extends Phaser.Scene {
     if (this.activeMessagePage < this.activeNpcMessages.length - 1) {
       this.activeMessagePage++;
       this.renderCurrentPage();
-    } else if (this.activeNpc && !this.showingPassword && isPriestNpc(this.activeNpc.id, this.activeNpc.name)) {
-      // 神父/教会NPCの挨拶を閉じたところで「ふっかつのじゅもん」を発行する
-      // (旧版のeventPriest()の「おいのり(セーブ)」に相当。誰にいつ話しかけても
-      // 同じ進行状況のじゅもんが発行される)。
-      this.showingPassword = true;
-      const code = encodeSave();
-      const formatted = formatPassword(code);
-      try {
-        void navigator.clipboard?.writeText(code);
-      } catch {
-        /* クリップボードが使えない環境では無視 */
-      }
-      this.activeMessagePage = 0;
-      this.activeNpcMessages = [
-        `【${this.activeNpc.name}】\nふっかつのじゅもんを さずけよう。\nひかえて おくのじゃ。\n（自動でクリップボードにも\n　コピーしました）`,
-        formatted,
-      ];
-      this.renderCurrentPage();
+    } else if (this.activeNpc && isPriestNpc(this.activeNpc.id, this.activeNpc.name)) {
+      // 神父/教会NPCの挨拶を閉じたところで旧版のeventPriest()と同じメニュー
+      // (おいのり(セーブ)/ふっかつのじゅもん/いきかえらせる/やめる)を開く。
+      const npc = this.activeNpc;
+      this.closeMessage();
+      this.openPriestMenu(npc);
     } else if (this.activeNpc && isSubquestBattleNpc(this.activeNpc.id)) {
       // サブクエストの戦闘イベント(大富豪カリバン救出/大魔導士ラムダスの試練等)。
       // NPC自身のidとは別の実際の戦闘モンスターidを使う点がボスと異なる。
@@ -518,7 +663,63 @@ export class FieldScene extends Phaser.Scene {
     this.activeNpcMessages = [];
     this.activeMessagePage = 0;
     this.activeNpc = undefined;
-    this.showingPassword = false;
+    const onClose = this.onMessageClose;
+    this.onMessageClose = undefined;
+    onClose?.();
+  }
+
+  // ── 汎用リストメニュー ────────────────────────────────────────
+  // 旧版のselectMenu()に相当する、複数選択肢+コールバックの汎用メニュー。
+  // 宿屋の「はい/いいえ」、神父のメニュー、蘇生対象選択などで共通利用する。
+  private listMenuOpen = false;
+  private listMenuLabels: string[] = [];
+  private listMenuCursor = 0;
+  private listMenuTexts: Phaser.GameObjects.Text[] = [];
+  private listMenuOnSelect?: (index: number) => void;
+
+  private openListMenu(labels: string[], onSelect: (index: number) => void): void {
+    this.listMenuOpen = true;
+    this.listMenuLabels = labels;
+    this.listMenuCursor = 0;
+    this.listMenuOnSelect = onSelect;
+    this.renderListMenu();
+  }
+
+  private renderListMenu(): void {
+    this.listMenuTexts.forEach((t) => t.destroy());
+    const { height } = this.scale;
+    const baseY = height - 20 - this.listMenuLabels.length * 18;
+    this.listMenuTexts = this.listMenuLabels.map((label, i) =>
+      this.add
+        .text(24, baseY + i * 18, (i === this.listMenuCursor ? '▶ ' : '　') + label, {
+          fontSize: '13px',
+          color: i === this.listMenuCursor ? '#ffe080' : '#ffffff',
+        })
+        .setScrollFactor(0)
+    );
+  }
+
+  private moveListMenu(delta: number): void {
+    const n = this.listMenuLabels.length;
+    if (n === 0) return;
+    this.listMenuCursor = (this.listMenuCursor + delta + n) % n;
+    this.renderListMenu();
+    AudioManager.playSe(this, 'cursor');
+  }
+
+  private confirmListMenu(): void {
+    AudioManager.playSe(this, 'decision');
+    const idx = this.listMenuCursor;
+    const onSelect = this.listMenuOnSelect;
+    this.closeListMenu();
+    onSelect?.(idx);
+  }
+
+  private closeListMenu(): void {
+    this.listMenuOpen = false;
+    this.listMenuTexts.forEach((t) => t.destroy());
+    this.listMenuTexts = [];
+    this.listMenuOnSelect = undefined;
   }
 
   // ── 装備メニュー ──────────────────────────────────────────────
@@ -538,7 +739,7 @@ export class FieldScene extends Phaser.Scene {
       this.closeEquipMenu();
       return;
     }
-    if (this.messageBox || this.inShop || this.isMoving) return;
+    if (this.messageBox || this.inShop || this.isMoving || this.listMenuOpen) return;
     this.equipMenuOpen = true;
     this.equipStage = 'member';
     this.equipMemberIndex = 0;
