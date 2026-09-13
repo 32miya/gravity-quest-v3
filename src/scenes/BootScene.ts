@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { generateTileTextures } from '../render/TileTextures';
 import { MapRegistry } from '../data/MapRegistry';
+import { MONSTERS } from '../data/monsters';
 import type { RawMapFile } from '../data/types';
 
 // 起動時に一度だけ実行し、このプロトタイプで使うテクスチャを生成する。
@@ -11,10 +12,10 @@ import type { RawMapFile } from '../data/types';
 // - NPC(村の長老/衛兵): 旧版がローカルに保持していた背景透過済みPNG
 //   (externalImages['npcElderFront'] / ['npcGuardFront'] 相当)をそのまま流用。
 //   旧版はCDN依存ではなくローカル画像なので、そのまま忠実に移植できる。
-// - モンスター(スライム): 旧版はCDN(aigcap.cdn.sfmji.com)から都度読み込む
-//   設計だった(このゲームの技術的懸念点の1つ)。ここでは同じ画像を一度取得し
-//   public/assets配下にローカル保存することで、見た目は旧版と同一のまま
-//   CDN依存を解消している。
+// - モンスター(46種): 旧版はCDN(aigcap.cdn.sfmji.com)や埋め込みBase64から
+//   都度読み込む設計だった(CDN依存はこのゲームの技術的懸念点の1つ)。
+//   ここでは全種の画像を一度取得しpublic/assets/monsters配下にローカル保存する
+//   ことで、見た目は旧版と同一のままCDN依存を解消している(src/data/monsters.ts)。
 // - プレイヤー(勇者): 旧版はキャラクター生成時にCDNから動的にsprite_*画像を
 //   取得する設計で、新規ゲーム開始直後に使える固定の「本物の勇者画像」が
 //   存在しない。旧版はその画像が未読込のときに実際に使うフォールバック描画
@@ -36,7 +37,15 @@ export class BootScene extends Phaser.Scene {
     this.load.image('npc_king', 'assets/images/npc_king.png');
     this.load.image('npc_innkeeper', 'assets/images/npc_innkeeper.png');
     this.load.image('npc_town_woman', 'assets/images/npc_town_woman.png');
-    this.load.image('monster_slime', 'assets/images/monster_slime.png');
+
+    // 旧版のwindow.MONSTER_DATABASE(33体)+特殊エンカウント専用モンスターを
+    // 実機起動して取得し、画像はCDN/埋め込みBase64から一度取得してローカル保存した
+    // 本物のモンスター素材(public/assets/monsters/<id>.png)。テクスチャキーは
+    // monster.id と一致させ、m01/m02のような別名エントリは同じ画像を再利用する。
+    const uniqueMonsterIds = new Set(Object.values(MONSTERS).map((m) => m.id));
+    uniqueMonsterIds.forEach((id) => {
+      this.load.image(id, `assets/monsters/${id}.png`);
+    });
 
     // 旧版を実機起動しCDN取得+手続き生成+maps_override.js適用まで完了させた
     // 最終状態のexternalMapDataをダンプ・変換した本物のマップデータ(184枚中172枚。

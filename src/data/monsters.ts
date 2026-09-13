@@ -1,7 +1,62 @@
 import type { MonsterDef } from './types';
 
-// 旧版のmasterData.monstersに相当。将来的には既存index.htmlの
-// MONSTER_DATABASEをスクリプトで抽出しこのファイルへ機械変換する想定。
+// 旧版のwindow.MONSTER_DATABASE(33体)+特殊エンカウント専用モンスター(覇王/
+// 戦闘員/泥棒一家/迫る幽霊/sl_m_1~11)を実機起動して取得し、そのままステータス値を
+// 移植した本物のモンスターデータ。画像もCDN/埋め込みBase64から一度取得し
+// public/assets/monsters/<id>.png としてローカル保存済み(CDN依存の解消)。
 export const MONSTERS: Record<string, MonsterDef> = {
   slime: { id: 'slime', name: 'スライム', maxHp: 12, atk: 6, def: 4, exp: 3, gold: 2 },
+  goblin: { id: 'goblin', name: 'ゴブリン', maxHp: 20, atk: 12, def: 7, exp: 8, gold: 5 },
+  giant_bat: { id: 'giant_bat', name: '大コウモリ', maxHp: 15, atk: 9, def: 5, exp: 6, gold: 4 },
+  ghost_mushroom: { id: 'ghost_mushroom', name: 'お化けキノコ', maxHp: 25, atk: 10, def: 8, exp: 10, gold: 6 },
+  wild_wolf: { id: 'wild_wolf', name: 'ワイルドウルフ', maxHp: 35, atk: 18, def: 10, exp: 15, gold: 8 },
+  ghost: { id: 'ghost', name: 'ゴースト', maxHp: 28, atk: 15, def: 25, exp: 18, gold: 10 },
+  skeleton: { id: 'skeleton', name: 'スケルトン', maxHp: 45, atk: 25, def: 18, exp: 25, gold: 15 },
+  orc: { id: 'orc', name: 'オーク', maxHp: 80, atk: 35, def: 22, exp: 40, gold: 25 },
+  golem: { id: 'golem', name: 'ゴーレム', maxHp: 120, atk: 45, def: 50, exp: 65, gold: 30 },
+  red_dragon: { id: 'red_dragon', name: 'レッドドラゴン', maxHp: 250, atk: 65, def: 40, exp: 150, gold: 100 },
+  killer_mantis: { id: 'killer_mantis', name: 'キラーマンティス', maxHp: 95, atk: 75, def: 45, exp: 95, gold: 40 },
+  dark_mage: { id: 'dark_mage', name: 'ダークメイジ', maxHp: 80, atk: 30, def: 35, exp: 110, gold: 75 },
+  dullahan: { id: 'dullahan', name: 'デュラハン', maxHp: 140, atk: 65, def: 85, exp: 130, gold: 60 },
+  cockatrice: { id: 'cockatrice', name: 'コカトリス', maxHp: 110, atk: 55, def: 45, exp: 140, gold: 50 },
+  minotaur: { id: 'minotaur', name: 'ミノタウロス', maxHp: 200, atk: 90, def: 55, exp: 180, gold: 90 },
+  succubus: { id: 'succubus', name: 'サキュバス', maxHp: 110, atk: 50, def: 40, exp: 105, gold: 45 },
+  troll: { id: 'troll', name: 'トロール', maxHp: 280, atk: 100, def: 30, exp: 220, gold: 80 },
+  flame_elemental: { id: 'flame_elemental', name: 'フレイム', maxHp: 85, atk: 65, def: 80, exp: 150, gold: 65 },
+  gargoyle: { id: 'gargoyle', name: 'ガーゴイル', maxHp: 120, atk: 70, def: 95, exp: 160, gold: 85 },
+  chimera: { id: 'chimera', name: 'キメラ', maxHp: 180, atk: 85, def: 65, exp: 250, gold: 120 },
+  ancient_dragon: { id: 'ancient_dragon', name: 'エンシェントドラゴン', maxHp: 450, atk: 120, def: 95, exp: 450, gold: 250 },
+  cyclops: { id: 'cyclops', name: 'サイクロプス', maxHp: 500, atk: 140, def: 60, exp: 400, gold: 180 },
+  vampire_lord: { id: 'vampire_lord', name: 'ヴァンパイアロード', maxHp: 350, atk: 110, def: 80, exp: 480, gold: 300 },
+  death_knight: { id: 'death_knight', name: 'デスナイト', maxHp: 420, atk: 135, def: 110, exp: 520, gold: 280 },
+  leviathan: { id: 'leviathan', name: 'リヴァイアサン', maxHp: 550, atk: 125, def: 100, exp: 550, gold: 350 },
+  archdemon: { id: 'archdemon', name: 'アークデーモン', maxHp: 480, atk: 150, def: 90, exp: 600, gold: 400 },
+  behemoth: { id: 'behemoth', name: 'ベヒモス', maxHp: 700, atk: 180, def: 85, exp: 650, gold: 350 },
+  sphinx: { id: 'sphinx', name: 'スフィンクス', maxHp: 400, atk: 100, def: 85, exp: 500, gold: 380 },
+  lich: { id: 'lich', name: 'リッチ', maxHp: 320, atk: 95, def: 75, exp: 580, gold: 450 },
+  bahamut: { id: 'bahamut', name: 'バハムート', maxHp: 800, atk: 190, def: 120, exp: 900, gold: 700 },
+  hagure_gura: { id: 'hagure_gura', name: 'はぐれグラちゃん', maxHp: 5, atk: 15, def: 999, exp: 10050, gold: 10 },
+  king_gura: { id: 'king_gura', name: 'グラ王', maxHp: 1500, atk: 220, def: 150, exp: 2000, gold: 1500 },
+  king_gura_final: { id: 'king_gura_final', name: 'グラ王最終形態', maxHp: 3000, atk: 270, def: 180, exp: 0, gold: 0 },
+  haou_kishi: { id: 'haou_kishi', name: '覇王', maxHp: 400, atk: 135, def: 105, exp: 520, gold: 280 },
+  kamen_combatant: { id: 'kamen_combatant', name: '戦闘員', maxHp: 16, atk: 11, def: 6, exp: 7, gold: 4 },
+  thief_green: { id: 'thief_green', name: '泥棒一家の手下', maxHp: 95, atk: 52, def: 36, exp: 95, gold: 55 },
+  thief_leader: { id: 'thief_leader', name: '泥棒一家の女幹部', maxHp: 150, atk: 78, def: 48, exp: 190, gold: 110 },
+  thief_mouse: { id: 'thief_mouse', name: '泥棒一家のねずみ怪人', maxHp: 70, atk: 58, def: 28, exp: 100, gold: 60 },
+  tv_ghost: { id: 'tv_ghost', name: '迫る幽霊', maxHp: 36, atk: 20, def: 22, exp: 24, gold: 14 },
+  sl_m_1: { id: 'sl_m_1', name: 'フレアドラゴン', maxHp: 1250, atk: 113, def: 56, exp: 2500, gold: 1250 },
+  sl_m_2: { id: 'sl_m_2', name: 'ワイトキング', maxHp: 490, atk: 62, def: 31, exp: 980, gold: 490 },
+  sl_m_3: { id: 'sl_m_3', name: 'デビルツリー', maxHp: 700, atk: 76, def: 38, exp: 1400, gold: 700 },
+  sl_m_4: { id: 'sl_m_4', name: 'アビスクラーケン', maxHp: 900, atk: 90, def: 45, exp: 1800, gold: 900 },
+  sl_m_5: { id: 'sl_m_5', name: 'エンシェントキラー', maxHp: 1500, atk: 120, def: 60, exp: 3000, gold: 1500 },
+  sl_m_6: { id: 'sl_m_6', name: 'ルシファ', maxHp: 425, atk: 58, def: 29, exp: 850, gold: 425 },
+  sl_m_7: { id: 'sl_m_7', name: 'クリスタルゴーレム', maxHp: 600, atk: 70, def: 35, exp: 1200, gold: 600 },
+  sl_m_8: { id: 'sl_m_8', name: 'たたずむカカシ', maxHp: 225, atk: 45, def: 22, exp: 450, gold: 225 },
+  sl_m_9: { id: 'sl_m_9', name: 'イセカイオジサン', maxHp: 90, atk: 36, def: 18, exp: 180, gold: 90 },
+  sl_m_10: { id: 'sl_m_10', name: 'くちさけオンナ', maxHp: 333, atk: 52, def: 26, exp: 666, gold: 333 },
+  sl_m_11: { id: 'sl_m_11', name: 'まよえる鎧武者', maxHp: 425, atk: 58, def: 29, exp: 850, gold: 425 },
+
+  // 旧版のマップ内エンカウントは m01/m02 という別名でスライム/ゴーストを参照する。
+  m01: { id: 'slime', name: 'スライム', maxHp: 12, atk: 6, def: 4, exp: 3, gold: 2 },
+  m02: { id: 'ghost', name: 'ゴースト', maxHp: 28, atk: 15, def: 25, exp: 18, gold: 10 },
 };

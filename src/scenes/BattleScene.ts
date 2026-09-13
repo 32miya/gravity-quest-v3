@@ -31,8 +31,8 @@ export class BattleScene extends Phaser.Scene {
     const { width, height } = this.scale;
     this.add.rectangle(width / 2, height / 2, width, height, 0x1a1a2e);
 
-    this.monsterSprite = this.add.sprite(width / 2, height * 0.35, 'monster_slime');
-    // 実素材(704x535)をバトル画面の横幅に収まる大きさへ正規化
+    this.monsterSprite = this.add.sprite(width / 2, height * 0.35, this.monster.id);
+    // 実素材(モンスターごとに解像度が異なる)をバトル画面の横幅に収まる大きさへ正規化
     this.monsterSprite.setScale((width * 0.42) / this.monsterSprite.width);
     const spriteHalfH = (this.monsterSprite.displayHeight) / 2;
     this.add.text(width / 2, height * 0.35 - spriteHalfH - 16, this.monster.name, {

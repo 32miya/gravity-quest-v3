@@ -3,6 +3,7 @@ import { GameState } from '../state/GameState';
 import { MapRegistry } from '../data/MapRegistry';
 import { isSolidTile } from '../data/tileIds';
 import { hasTileTexture, pickTileVariant, tileTextureKey } from '../render/TileTextures';
+import { MONSTERS } from '../data/monsters';
 import type { FieldMapDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
@@ -187,13 +188,13 @@ export class FieldScene extends Phaser.Scene {
     // 旧版はconvertMapData()で「安全なマップ(町/村/市場/城/祠等)」はencounters=[]、
     // それ以外(フィールド/ダンジョン等)はモンスタープールを持たせていた。
     // ここではタイル種別ではなく、そのマップ自体が「非安全(エンカウントあり)」かで判定する。
-    if (this.map.encounterMonsterIds.length === 0) return;
+    const pool = this.map.encounterMonsterIds.filter((id) => MONSTERS[id]);
+    if (pool.length === 0) return;
     this.stepsSinceEncounter++;
     if (this.stepsSinceEncounter >= 3 && Math.random() < 0.5) {
       this.stepsSinceEncounter = 0;
-      // モンスター図鑑はまだスライムのみ移植済みのため、実際の出現IDに関わらず
-      // スライムを出す(モンスターDBの本格移植は別スコープの今後の課題)。
-      this.scene.start('Battle', { monsterId: 'slime' });
+      const monsterId = pool[Math.floor(Math.random() * pool.length)];
+      this.scene.start('Battle', { monsterId });
     }
   }
 
