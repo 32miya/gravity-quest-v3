@@ -7,7 +7,9 @@ import { MONSTERS } from '../data/monsters';
 import { isBossNpcId } from '../data/bosses';
 import { AudioManager } from '../audio/AudioManager';
 import { getItemShopStock, getWeaponShopStock, isShopNpc, isWeaponShopNpc } from '../data/shops';
-import type { FieldMapDef, ItemDef, TownNpc } from '../data/types';
+import { equipItem } from '../battle/equip';
+import { ITEMS } from '../data/items';
+import type { FieldMapDef, ItemDef, PartyMember, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
 
@@ -77,15 +79,23 @@ export class FieldScene extends Phaser.Scene {
     this.add
       .text(8, 8, this.map.name, { fontSize: '14px', color: '#ffffff', backgroundColor: '#000000aa', padding: { x: 6, y: 3 } })
       .setScrollFactor(0);
+    this.add
+      .text(this.scale.width - 8, 8, 'M: そうび', { fontSize: '11px', color: '#a0c0ff', backgroundColor: '#000000aa', padding: { x: 6, y: 3 } })
+      .setOrigin(1, 0)
+      .setScrollFactor(0);
 
     const keyboard = this.input.keyboard;
     if (keyboard) {
-      keyboard.on('keydown-UP', () => (this.inShop ? this.moveShopCursor(-1) : this.tryMove(0, -1)));
-      keyboard.on('keydown-DOWN', () => (this.inShop ? this.moveShopCursor(1) : this.tryMove(0, 1)));
+      keyboard.on('keydown-UP', () => (this.inShop ? this.moveShopCursor(-1) : this.equipMenuOpen ? this.moveEquipCursor(-1) : this.tryMove(0, -1)));
+      keyboard.on('keydown-DOWN', () => (this.inShop ? this.moveShopCursor(1) : this.equipMenuOpen ? this.moveEquipCursor(1) : this.tryMove(0, 1)));
       keyboard.on('keydown-LEFT', () => this.tryMove(-1, 0));
       keyboard.on('keydown-RIGHT', () => this.tryMove(1, 0));
-      keyboard.on('keydown-ENTER', () => (this.inShop ? this.confirmShopMenu() : this.interact()));
-      keyboard.on('keydown-SPACE', () => (this.inShop ? this.confirmShopMenu() : this.interact()));
+      keyboard.on('keydown-ENTER', () => (this.inShop ? this.confirmShopMenu() : this.equipMenuOpen ? this.confirmEquipMenu() : this.interact()));
+      keyboard.on('keydown-SPACE', () => (this.inShop ? this.confirmShopMenu() : this.equipMenuOpen ? this.confirmEquipMenu() : this.interact()));
+      keyboard.on('keydown-M', () => this.toggleEquipMenu());
+      keyboard.on('keydown-ESC', () => {
+        if (this.equipMenuOpen) this.closeEquipMenu();
+      });
     }
   }
 
@@ -172,7 +182,7 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private tryMove(dx: number, dy: number): void {
-    if (this.isMoving || this.messageBox || this.inShop) return;
+    if (this.isMoving || this.messageBox || this.inShop || this.equipMenuOpen) return;
     const state = GameState.instance;
     const nx = state.posX + dx;
     const ny = state.posY + dy;
@@ -344,6 +354,7 @@ export class FieldScene extends Phaser.Scene {
   private confirmShopMenu(): void {
     if (this.shopMessageBox) {
       this.closeShopMessage();
+      this.renderShopMenu();
       return;
     }
     AudioManager.playSe(this, 'decision');
@@ -378,7 +389,6 @@ export class FieldScene extends Phaser.Scene {
     this.shopMessageBox?.destroy(true);
     this.shopMessageBox = undefined;
     this.shopMessageText = undefined;
-    this.renderShopMenu();
   }
 
   private closeShop(): void {
@@ -398,5 +408,127 @@ export class FieldScene extends Phaser.Scene {
     this.activeNpcMessages = [];
     this.activeMessagePage = 0;
     this.activeNpc = undefined;
+  }
+
+  // ── 装備メニュー ──────────────────────────────────────────────
+  // 旧版の「もちもの→そうび」フロー(キャラ選択→アイテム選択→そうび実行、
+  // canEquip()による職業別の装備可否判定込み)を移植したもの。旧版はショップ内
+  // だけでなくフィールド上の「もちもの」コマンドからも開けたため、v3では
+  // フィールド上でMキーを押すといつでも開けるようにしている。
+  private equipMenuOpen = false;
+  private equipStage: 'member' | 'item' = 'member';
+  private equipMemberIndex = 0;
+  private equipItemIndex = 0;
+  private equipTexts: Phaser.GameObjects.Text[] = [];
+  private equipResultBox?: Phaser.GameObjects.Container;
+
+  private toggleEquipMenu(): void {
+    if (this.equipMenuOpen) {
+      this.closeEquipMenu();
+      return;
+    }
+    if (this.messageBox || this.inShop || this.isMoving) return;
+    this.equipMenuOpen = true;
+    this.equipStage = 'member';
+    this.equipMemberIndex = 0;
+    AudioManager.playSe(this, 'decision');
+    this.renderEquipMenu();
+  }
+
+  private get equipMemberList(): PartyMember[] {
+    return GameState.instance.party;
+  }
+
+  private renderEquipMenu(): void {
+    this.equipTexts.forEach((t) => t.destroy());
+    const { height } = this.scale;
+    const labels =
+      this.equipStage === 'member'
+        ? [...this.equipMemberList.map((m) => `${m.name} (Lv${m.level})`), 'とじる']
+        : [...this.currentEquipItems().map(({ item }) => `${item.name}`), 'もどる'];
+    const cursor = this.equipStage === 'member' ? this.equipMemberIndex : this.equipItemIndex;
+    const title = this.equipStage === 'member' ? 'だれの そうびを かえますか？' : `${this.equipMemberList[this.equipMemberIndex].name}の もちもの`;
+    const baseY = height - 24 - labels.length * 18 - 20;
+    this.equipTexts = [
+      this.add.text(24, baseY - 20, title, { fontSize: '12px', color: '#a0c0ff' }).setScrollFactor(0),
+      ...labels.map((label, i) =>
+        this.add
+          .text(24, baseY + i * 18, (i === cursor ? '▶ ' : '　') + label, {
+            fontSize: '13px',
+            color: i === cursor ? '#ffe080' : '#ffffff',
+          })
+          .setScrollFactor(0)
+      ),
+    ];
+  }
+
+  // 装備可能種別のみ一覧に出す(道具等は「そうび」対象外のため除外)。
+  private currentEquipItems(): { itemIndex: number; item: ItemDef }[] {
+    const member = this.equipMemberList[this.equipMemberIndex];
+    const equipTypes = new Set(['weapon', 'armor', 'shield', 'helmet', 'accessory']);
+    return member.inventory
+      .map((id, itemIndex) => ({ itemIndex, item: ITEMS[id] }))
+      .filter((e): e is { itemIndex: number; item: ItemDef } => !!e.item && equipTypes.has(e.item.type));
+  }
+
+  private moveEquipCursor(delta: number): void {
+    if (this.equipResultBox) return;
+    if (this.equipStage === 'member') {
+      const n = this.equipMemberList.length + 1;
+      this.equipMemberIndex = (this.equipMemberIndex + delta + n) % n;
+    } else {
+      const n = this.currentEquipItems().length + 1;
+      this.equipItemIndex = (this.equipItemIndex + delta + n) % n;
+    }
+    this.renderEquipMenu();
+    AudioManager.playSe(this, 'cursor');
+  }
+
+  private confirmEquipMenu(): void {
+    if (this.equipResultBox) {
+      this.equipResultBox.destroy(true);
+      this.equipResultBox = undefined;
+      this.renderEquipMenu();
+      return;
+    }
+    AudioManager.playSe(this, 'decision');
+
+    if (this.equipStage === 'member') {
+      if (this.equipMemberIndex >= this.equipMemberList.length) {
+        this.closeEquipMenu();
+        return;
+      }
+      this.equipStage = 'item';
+      this.equipItemIndex = 0;
+      this.renderEquipMenu();
+      return;
+    }
+
+    const items = this.currentEquipItems();
+    if (this.equipItemIndex >= items.length) {
+      this.equipStage = 'member';
+      this.renderEquipMenu();
+      return;
+    }
+    const member = this.equipMemberList[this.equipMemberIndex];
+    const { itemIndex } = items[this.equipItemIndex];
+    const result = equipItem(member, itemIndex);
+    this.showEquipResult(result.message);
+  }
+
+  private showEquipResult(text: string): void {
+    const { width, height } = this.scale;
+    const bg = this.add.rectangle(width / 2, height - 55, width - 16, 90, 0x000000, 0.92).setStrokeStyle(2, 0xffffff);
+    const t = this.add.text(24, height - 92, text, { fontSize: '12px', color: '#ffffff', lineSpacing: 4 });
+    this.equipResultBox = this.add.container(0, 0, [bg, t]).setScrollFactor(0);
+  }
+
+  private closeEquipMenu(): void {
+    this.equipMenuOpen = false;
+    this.equipStage = 'member';
+    this.equipTexts.forEach((t) => t.destroy());
+    this.equipTexts = [];
+    this.equipResultBox?.destroy(true);
+    this.equipResultBox = undefined;
   }
 }
