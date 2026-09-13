@@ -1,13 +1,15 @@
 import { ENTITY_DIALOGUE } from './entityDialogue';
+import { NPC_DIALOGUE } from './npcDialogue';
 import type { FieldMapDef, RawMapFile } from './types';
 
 // 旧版を実機起動して集めた本物のマップデータ(public/data/maps.json)を
 // 一度だけ読み込み、FieldMapDefへ変換してキャッシュするレジストリ。
-// NPCの「message」は旧版では大半がid文字列マッチの巨大な個別ディスパッチ
-// (数千行)で台詞を持たせている構造で、それ自体の移植は別スコープの今後の
-// 課題。ただしその個別分岐に該当しない場合の「汎用フォールバック台詞」
-// (ENTITY_DIALOGUE、旧版のexternalEntitiesDataを実機起動して移植した本物の
-// テキスト)に一致するidだけは実際の台詞を表示できるため、それを優先する。
+// NPCの台詞は優先順位付きで実際のテキストを引く:
+//   1. NPC_DIALOGUE — checkAction()を実機で直接叩いて収集した、そのid固有の
+//      本物の台詞(複数ページの場合あり)。513件中207件をカバー。
+//   2. ENTITY_DIALOGUE — 上記の個別分岐に該当しない場合に旧版自身が使う
+//      汎用フォールバック台詞(externalEntitiesData由来、45件)。
+//   3. どちらにも無い場合のみ、プレースホルダーの仮メッセージ。
 class MapRegistryImpl {
   private raw: RawMapFile | null = null;
   private cache = new Map<string, FieldMapDef>();
@@ -45,14 +47,14 @@ class MapRegistryImpl {
       heightTiles: entry.height,
       tiles: entry.tiles,
       npcs: entry.npcs.map((n) => {
-        const dialogue = ENTITY_DIALOGUE[n.id];
-        return {
-          id: n.id,
-          name: dialogue?.name ?? n.name,
-          tileX: n.tileX,
-          tileY: n.tileY,
-          message: dialogue?.msg ?? '……。',
-        };
+        const specific = NPC_DIALOGUE[n.id];
+        const generic = ENTITY_DIALOGUE[n.id];
+        const name = specific?.name ?? generic?.name ?? n.name;
+        // NPC_DIALOGUEは実機表示をそのままキャプチャしたもので、【名前】表記の
+        // 有無も含めて旧版と同一の見た目になっている。ENTITY_DIALOGUE/
+        // プレースホルダーは名前表記が含まれていないため、ここで付与して揃える。
+        const messages = specific?.messages ?? [`【${name}】\n${generic?.msg ?? '……。'}`];
+        return { id: n.id, name, tileX: n.tileX, tileY: n.tileY, messages };
       }),
       exits: entry.exits,
       encounterMonsterIds: entry.encounters,

@@ -29,7 +29,10 @@ export interface TownNpc {
   name: string;
   tileX: number;
   tileY: number;
-  message: string;
+  // 旧版は1回の会話で複数のメッセージボックスを連続表示することが多い
+  // (typeMessage()の複数回呼び出し)。ページ配列として保持し、
+  // Enterで最終ページまで進めたら会話を閉じる。
+  messages: string[];
 }
 
 export interface MapExit {

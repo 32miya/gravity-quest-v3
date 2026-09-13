@@ -202,7 +202,7 @@ export class FieldScene extends Phaser.Scene {
 
   private interact(): void {
     if (this.messageBox) {
-      this.closeMessage();
+      this.advanceOrCloseMessage();
       return;
     }
     const state = GameState.instance;
@@ -213,22 +213,61 @@ export class FieldScene extends Phaser.Scene {
     if (target) this.showMessage(target);
   }
 
+  // 旧版は1回の会話でtypeMessage()を複数回呼び、複数ページのメッセージボックスを
+  // 連続表示することが多い。ここではnpc.messagesをページ配列として1ページずつ
+  // 表示し、Enterで次ページへ、最終ページでEnterすると会話を閉じる。
+  private activeNpcMessages: string[] = [];
+  private activeMessagePage = 0;
+  private messageText?: Phaser.GameObjects.Text;
+  private messageBg?: Phaser.GameObjects.Rectangle;
+
   private showMessage(npc: TownNpc): void {
-    const { width, height } = this.scale;
-    const boxHeight = 70;
-    const bg = this.add
-      .rectangle(width / 2, height - boxHeight / 2 - 8, width - 16, boxHeight, 0x000000, 0.85)
-      .setStrokeStyle(2, 0xffffff);
-    const text = this.add.text(24, height - boxHeight - 8 + 10, `【${npc.name}】\n${npc.message}`, {
+    this.activeNpcMessages = npc.messages;
+    this.activeMessagePage = 0;
+
+    const { width } = this.scale;
+    this.messageBg = this.add.rectangle(0, 0, 0, 0, 0x000000, 0.85).setStrokeStyle(2, 0xffffff);
+    this.messageText = this.add.text(0, 0, '', {
       fontSize: '13px',
       color: '#ffffff',
       lineSpacing: 4,
+      wordWrap: { width: width - 48 },
     });
-    this.messageBox = this.add.container(0, 0, [bg, text]).setScrollFactor(0);
+    this.messageBox = this.add.container(0, 0, [this.messageBg, this.messageText]).setScrollFactor(0);
+    this.renderCurrentPage();
+  }
+
+  // 実データは1ページ10行を超える長文もあり固定高さでは収まらないため、
+  // ページごとの実際のテキスト高さに合わせてボックスの高さを可変にする
+  // (画面の55%を上限にクランプ)。
+  private renderCurrentPage(): void {
+    if (!this.messageText || !this.messageBg) return;
+    const hasMore = this.activeMessagePage < this.activeNpcMessages.length - 1;
+    const body = this.activeNpcMessages[this.activeMessagePage];
+    this.messageText.setText(body + (hasMore ? '\n▼' : ''));
+
+    const { width, height } = this.scale;
+    const boxHeight = Math.min(height * 0.55, this.messageText.height + 20);
+    const boxY = height - boxHeight / 2 - 8;
+    this.messageBg.setPosition(width / 2, boxY).setSize(width - 16, boxHeight);
+    this.messageText.setPosition(24, boxY - boxHeight / 2 + 10);
+  }
+
+  private advanceOrCloseMessage(): void {
+    if (this.activeMessagePage < this.activeNpcMessages.length - 1) {
+      this.activeMessagePage++;
+      this.renderCurrentPage();
+    } else {
+      this.closeMessage();
+    }
   }
 
   private closeMessage(): void {
     this.messageBox?.destroy(true);
     this.messageBox = undefined;
+    this.messageText = undefined;
+    this.messageBg = undefined;
+    this.activeNpcMessages = [];
+    this.activeMessagePage = 0;
   }
 }
