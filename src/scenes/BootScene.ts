@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
+import { generateTileTextures } from '../render/TileTextures';
 
-// 起動時に一度だけ実行し、この縦切りプロトタイプで使う簡易テクスチャを生成する。
-// 旧版は写真素材をBase64/外部ファイルから読み込んでいたが、
-// ここでは「制御方法(アーキテクチャ)の検証」が目的のため、
-// 本物の絵素材への差し替えは後続タスクとし、今は単色図形で代替する。
+// 起動時に一度だけ実行し、このプロトタイプで使うテクスチャを生成する。
+// マップチップ(草原/森/山/高山/溶岩/水/砂漠)は旧版のdrawProceduralTile()を
+// 移植したTileTextures.tsで生成する。
+// キャラクター(プレイヤー/NPC/モンスター)は本物の絵素材への差し替えが
+// 別タスクのため、現時点では単色プレースホルダーのままにしている。
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('Boot');
@@ -16,9 +18,9 @@ export class BootScene extends Phaser.Scene {
   }
 
   create(): void {
-    this.makeSolidTexture('tile_floor', 0x3a823f);
-    this.makeSolidTexture('tile_wall', 0x555555);
-    this.makeSolidTexture('tile_building', 0x8b4513);
+    generateTileTextures(this);
+
+    this.makeSolidTexture('tile_wall', 0x555555); // まだチップ未移植のタイル(壁等)の代用
     this.makeSolidTexture('player', 0x4aa3ff);
     this.makeSolidTexture('npc', 0x50c878);
     this.makeSolidTexture('monster_slime', 0xff5555);

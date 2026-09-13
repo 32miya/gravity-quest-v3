@@ -33,13 +33,15 @@ export interface TownNpc {
 }
 
 // フィールド上の1マップ分のデータ。旧版の externalMapData[mapId] に相当。
+// tiles は旧版と同じタイルID体系(src/data/tileIds.ts参照)を使う。
+// これにより将来、旧版の81枚のフィールドマップのタイルID配列を
+// そのままコピーしてここへ移植できる。
 export interface FieldMapDef {
   id: string;
   name: string;
   widthTiles: number;
   heightTiles: number;
-  // 0=通行可, 1=壁(通行不可)
-  collision: number[][];
+  tiles: number[][]; // [y][x] = タイルID
   npcs: TownNpc[];
   encounterMonsterIds: string[];
 }

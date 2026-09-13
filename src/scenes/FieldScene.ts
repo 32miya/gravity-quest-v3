@@ -1,9 +1,11 @@
 import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
 import { TOWN_ENISHIA } from '../data/maps';
+import { SOLID_TILE_IDS, TILE } from '../data/tileIds';
+import { hasTileTexture, pickTileVariant, tileTextureKey } from '../render/TileTextures';
 import type { FieldMapDef, TownNpc } from '../data/types';
 
-const TILE = 32;
+const TILE_PX = 32;
 
 // 旧版のdrawMap()は「移動先へ即座にpartyData.pos.x/yを書き換え、
 // 描画は瞬間移動したものをそのまま表示する」設計で、これが
@@ -29,8 +31,8 @@ export class FieldScene extends Phaser.Scene {
     this.drawNpcs();
 
     this.player = this.add.sprite(
-      state.posX * TILE + TILE / 2,
-      state.posY * TILE + TILE / 2,
+      state.posX * TILE_PX + TILE_PX / 2,
+      state.posY * TILE_PX + TILE_PX / 2,
       'player'
     );
 
@@ -47,26 +49,34 @@ export class FieldScene extends Phaser.Scene {
     }
   }
 
+  // 旧版のdrawProceduralTile()から移植したタイルチップを、タイルIDに応じて配置する。
+  // 対応する専用テクスチャが無いタイルID(壁など)は単色プレースホルダーで代用する。
   private drawMapTiles(): void {
     for (let y = 0; y < this.map.heightTiles; y++) {
       for (let x = 0; x < this.map.widthTiles; x++) {
-        const solid = this.map.collision[y][x] === 1;
-        const key = solid ? (this.isBuildingTile(x, y) ? 'tile_building' : 'tile_wall') : 'tile_floor';
-        this.add.image(x * TILE + TILE / 2, y * TILE + TILE / 2, key);
+        const tileId = this.map.tiles[y][x];
+        const px = x * TILE_PX + TILE_PX / 2;
+        const py = y * TILE_PX + TILE_PX / 2;
+        if (hasTileTexture(tileId)) {
+          const key = tileTextureKey(tileId, pickTileVariant(x, y));
+          this.add.image(px, py, key);
+        } else {
+          // 壁・建物など、まだ本物のチップを移植していないタイルは単色で代用
+          this.add.image(px, py, 'tile_wall');
+        }
       }
     }
   }
 
-  private isBuildingTile(x: number, y: number): boolean {
-    // このプロトタイプでは中央付近の壁ブロックを「建物」として色分けする簡易判定
-    return x >= 5 && x <= 6 && y >= 3 && y <= 4;
-  }
-
   private drawNpcs(): void {
     this.map.npcs.forEach((npc) => {
-      const sprite = this.add.sprite(npc.tileX * TILE + TILE / 2, npc.tileY * TILE + TILE / 2, 'npc');
+      const sprite = this.add.sprite(npc.tileX * TILE_PX + TILE_PX / 2, npc.tileY * TILE_PX + TILE_PX / 2, 'npc');
       sprite.setData('npc', npc);
     });
+  }
+
+  private isSolid(x: number, y: number): boolean {
+    return SOLID_TILE_IDS.has(this.map.tiles[y][x]);
   }
 
   private tryMove(dx: number, dy: number): void {
@@ -75,28 +85,28 @@ export class FieldScene extends Phaser.Scene {
     const nx = state.posX + dx;
     const ny = state.posY + dy;
     if (nx < 0 || ny < 0 || nx >= this.map.widthTiles || ny >= this.map.heightTiles) return;
-    if (this.map.collision[ny][nx] === 1) return;
+    if (this.isSolid(nx, ny)) return;
     if (this.map.npcs.some((n) => n.tileX === nx && n.tileY === ny)) return;
 
     this.isMoving = true;
     this.tweens.add({
       targets: this.player,
-      x: nx * TILE + TILE / 2,
-      y: ny * TILE + TILE / 2,
+      x: nx * TILE_PX + TILE_PX / 2,
+      y: ny * TILE_PX + TILE_PX / 2,
       duration: 140,
       ease: 'Linear',
       onComplete: () => {
         state.posX = nx;
         state.posY = ny;
         this.isMoving = false;
-        this.checkEncounter(nx);
+        this.checkEncounter(nx, ny);
       },
     });
   }
 
-  private checkEncounter(x: number): void {
-    // 町の右半分を「魔物ゾーン」とし、一定歩数ごとに一定確率で遭遇させる
-    if (x < this.map.widthTiles / 2) return;
+  private checkEncounter(x: number, y: number): void {
+    // タール草の上を歩いたときだけ遭遇判定を行う
+    if (this.map.tiles[y][x] !== TILE.TALL_GRASS) return;
     this.stepsSinceEncounter++;
     if (this.stepsSinceEncounter >= 3 && Math.random() < 0.5) {
       this.stepsSinceEncounter = 0;
