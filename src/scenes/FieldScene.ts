@@ -25,6 +25,8 @@ import {
   narrateDynamicStoryNpc,
   SUBSTORIES,
 } from '../data/substories';
+import { BET_OPTIONS, blackjackTotal, cardStr, evaluatePokerHand, handStr, newDeck } from '../data/casino';
+import type { Card } from '../data/casino';
 import type { EquipmentSlots, FieldMapDef, ItemDef, PartyMember, SpellDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
@@ -104,6 +106,12 @@ export class FieldScene extends Phaser.Scene {
     this.equipItemIndex = 0;
     this.equipResultBox = undefined;
     this.equipTexts = [];
+    this.cardHoldOpen = false;
+    this.cardHoldCards = [];
+    this.cardHoldFlags = [];
+    this.cardHoldCursor = 0;
+    this.cardHoldOnConfirm = undefined;
+    this.cardHoldTexts = [];
   }
 
   create(): void {
@@ -162,15 +170,33 @@ export class FieldScene extends Phaser.Scene {
         'keydown-DOWN',
         () => (this.listMenuOpen ? this.moveListMenu(1) : this.inShop ? this.moveShopCursor(1) : this.equipMenuOpen ? this.moveEquipCursor(1) : this.tryMove(0, 1))
       );
-      keyboard.on('keydown-LEFT', () => this.tryMove(-1, 0));
-      keyboard.on('keydown-RIGHT', () => this.tryMove(1, 0));
+      keyboard.on('keydown-LEFT', () => (this.cardHoldOpen ? this.moveCardHoldCursor(-1) : this.tryMove(-1, 0)));
+      keyboard.on('keydown-RIGHT', () => (this.cardHoldOpen ? this.moveCardHoldCursor(1) : this.tryMove(1, 0)));
       keyboard.on(
         'keydown-ENTER',
-        () => (this.listMenuOpen ? this.confirmListMenu() : this.inShop ? this.confirmShopMenu() : this.equipMenuOpen ? this.confirmEquipMenu() : this.interact())
+        () =>
+          this.cardHoldOpen
+            ? this.confirmCardHold()
+            : this.listMenuOpen
+              ? this.confirmListMenu()
+              : this.inShop
+                ? this.confirmShopMenu()
+                : this.equipMenuOpen
+                  ? this.confirmEquipMenu()
+                  : this.interact()
       );
       keyboard.on(
         'keydown-SPACE',
-        () => (this.listMenuOpen ? this.confirmListMenu() : this.inShop ? this.confirmShopMenu() : this.equipMenuOpen ? this.confirmEquipMenu() : this.interact())
+        () =>
+          this.cardHoldOpen
+            ? this.confirmCardHold()
+            : this.listMenuOpen
+              ? this.confirmListMenu()
+              : this.inShop
+                ? this.confirmShopMenu()
+                : this.equipMenuOpen
+                  ? this.confirmEquipMenu()
+                  : this.interact()
       );
       keyboard.on('keydown-M', () => this.toggleFieldMenu());
       keyboard.on('keydown-ESC', () => {
@@ -262,7 +288,7 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private tryMove(dx: number, dy: number): void {
-    if (this.isMoving || this.messageBox || this.inShop || this.equipMenuOpen || this.listMenuOpen) return;
+    if (this.isMoving || this.messageBox || this.inShop || this.equipMenuOpen || this.listMenuOpen || this.cardHoldOpen) return;
     const state = GameState.instance;
     const nx = state.posX + dx;
     const ny = state.posY + dy;
@@ -363,6 +389,14 @@ export class FieldScene extends Phaser.Scene {
     }
     if (isInnNpc(target.id, target.name)) {
       this.startInnFlow(target);
+      return;
+    }
+    if (target.id === 'npc_poker_dealer') {
+      this.startPokerFlow();
+      return;
+    }
+    if (target.id === 'npc_blackjack_dealer') {
+      this.startBlackjackFlow();
       return;
     }
     this.showMessage(target);
@@ -829,6 +863,249 @@ export class FieldScene extends Phaser.Scene {
     this.listMenuTexts.forEach((t) => t.destroy());
     this.listMenuTexts = [];
     this.listMenuOnSelect = undefined;
+  }
+
+  // ── カードのホールド選択(ポーカー) ────────────────────────────
+  // 旧版の_pokerHoldSelect()(◀▶でカードを選び、Enterでホールド/解除、
+  // 「ひく！」の位置でEnterすると確定)を移植した専用UI。
+  private cardHoldOpen = false;
+  private cardHoldCards: Card[] = [];
+  private cardHoldFlags: boolean[] = [];
+  private cardHoldCursor = 0;
+  private cardHoldOnConfirm?: (held: boolean[]) => void;
+  private cardHoldTexts: Phaser.GameObjects.Text[] = [];
+
+  private openCardHoldMenu(cards: Card[], onConfirm: (held: boolean[]) => void): void {
+    this.cardHoldOpen = true;
+    this.cardHoldCards = cards;
+    this.cardHoldFlags = [false, false, false, false, false];
+    this.cardHoldCursor = 0;
+    this.cardHoldOnConfirm = onConfirm;
+    this.renderCardHoldMenu();
+  }
+
+  private renderCardHoldMenu(): void {
+    this.cardHoldTexts.forEach((t) => t.destroy());
+    const { height } = this.scale;
+    const labels = this.cardHoldCards.map((c, i) => `${cardStr(c)} ${this.cardHoldFlags[i] ? '[HOLD]' : ''}`);
+    labels.push('ひく！');
+    const baseY = height - 24 - (labels.length + 1) * 18;
+    this.cardHoldTexts = [
+      this.add
+        .text(24, baseY - 18, '◀▶で えらび、Enterで ホールド/かいじょ', { fontSize: '10px', color: '#a0c0ff' })
+        .setScrollFactor(0),
+      ...labels.map((label, i) =>
+        this.add
+          .text(24, baseY + i * 18, (i === this.cardHoldCursor ? '▶ ' : '　') + label, {
+            fontSize: '13px',
+            color: i === this.cardHoldCursor ? '#ffe080' : '#ffffff',
+          })
+          .setScrollFactor(0)
+      ),
+    ];
+  }
+
+  private moveCardHoldCursor(delta: number): void {
+    const n = this.cardHoldCards.length + 1;
+    this.cardHoldCursor = (this.cardHoldCursor + delta + n) % n;
+    this.renderCardHoldMenu();
+    AudioManager.playSe(this, 'cursor');
+  }
+
+  private confirmCardHold(): void {
+    AudioManager.playSe(this, 'decision');
+    if (this.cardHoldCursor >= this.cardHoldCards.length) {
+      const held = this.cardHoldFlags;
+      const onConfirm = this.cardHoldOnConfirm;
+      this.closeCardHoldMenu();
+      onConfirm?.(held);
+      return;
+    }
+    this.cardHoldFlags[this.cardHoldCursor] = !this.cardHoldFlags[this.cardHoldCursor];
+    AudioManager.playSe(this, 'cursor');
+    this.renderCardHoldMenu();
+  }
+
+  private closeCardHoldMenu(): void {
+    this.cardHoldOpen = false;
+    this.cardHoldTexts.forEach((t) => t.destroy());
+    this.cardHoldTexts = [];
+    this.cardHoldOnConfirm = undefined;
+  }
+
+  // ── ポーカー館 ────────────────────────────────────────────────
+  // 旧版のeventPoker()(ジャックス・オア・ベター方式のドローポーカー)を
+  // そのまま移植したもの。
+  private startPokerFlow(): void {
+    this.showPlainMessage(
+      [
+        '【賭場の 胴元】\nようこそ、ポーカー館へ。\n「ジャックス・オア・ベター」の\nドローポーカーで 勝負しませんか？\n(Jペア 以上で 掛け金が 戻ります)',
+      ],
+      () => this.pokerMenuLoop()
+    );
+  }
+
+  private pokerMenuLoop(): void {
+    this.openListMenu(['あそぶ', 'やめる'], (idx) => {
+      if (idx !== 0) {
+        this.showPlainMessage(['【賭場の 胴元】\nまたの お越しを。']);
+        return;
+      }
+      this.openListMenu([...BET_OPTIONS.map((b) => `${b}G 賭ける`), 'やめる'], (bi) => {
+        if (bi >= BET_OPTIONS.length) {
+          this.pokerMenuLoop();
+          return;
+        }
+        const bet = BET_OPTIONS[bi];
+        const state = GameState.instance;
+        if (state.gold < bet) {
+          this.showPlainMessage(['【賭場の 胴元】\nおや、おかねが 足りないようですね。'], () => this.pokerMenuLoop());
+          return;
+        }
+        state.gold -= bet;
+        AudioManager.playSe(this, 'decision');
+        const deck = newDeck();
+        const cards = deck.splice(0, 5);
+        this.showPlainMessage([`【賭場の 胴元】\n${bet}G 賭けましたね。\nカードを 5まい くばります！`], () => {
+          this.openCardHoldMenu(cards, (held) => {
+            for (let i = 0; i < 5; i++) if (!held[i]) cards[i] = deck.shift()!;
+            const result = evaluatePokerHand(cards);
+            const handText = handStr(cards);
+            if (result.mult >= 1) {
+              const win = bet * result.mult;
+              state.gold += win;
+              AudioManager.playSe(this, result.mult >= 9 ? 'level_up' : 'heal');
+              const msg =
+                result.mult === 1
+                  ? `${handText}\n「${result.name}」！\n掛け金の ${win}G が 戻ってきました。`
+                  : `${handText}\n「${result.name}」！！\n${win}G を 獲得した！`;
+              this.showPlainMessage([msg], () => this.pokerMenuLoop());
+            } else {
+              AudioManager.playSe(this, 'cancel');
+              this.showPlainMessage([`${handText}\n残念、役なし……\n${bet}G を 失った。`], () => this.pokerMenuLoop());
+            }
+          });
+        });
+      });
+    });
+  }
+
+  // ── ブラックジャック卓 ────────────────────────────────────────
+  // 旧版のeventBlackjack()を移植したもの。
+  private startBlackjackFlow(): void {
+    this.showPlainMessage(
+      [
+        '【賭場の 案内人】\nようこそ、ブラックジャック卓へ。\n21を こえない 範囲で\nディーラーより 大きい 数を 出せば 勝ちです！\n(2枚で ぴったり21なら 大当たり)',
+      ],
+      () => this.blackjackMenuLoop()
+    );
+  }
+
+  private blackjackMenuLoop(): void {
+    this.openListMenu(['あそぶ', 'やめる'], (idx) => {
+      if (idx !== 0) {
+        this.showPlainMessage(['【賭場の 案内人】\nまたの お越しを。']);
+        return;
+      }
+      this.openListMenu([...BET_OPTIONS.map((b) => `${b}G 賭ける`), 'やめる'], (bi) => {
+        if (bi >= BET_OPTIONS.length) {
+          this.blackjackMenuLoop();
+          return;
+        }
+        const bet = BET_OPTIONS[bi];
+        const state = GameState.instance;
+        if (state.gold < bet) {
+          this.showPlainMessage(['【賭場の 案内人】\nおや、おかねが 足りないようですね。'], () => this.blackjackMenuLoop());
+          return;
+        }
+        state.gold -= bet;
+        AudioManager.playSe(this, 'decision');
+        this.blackjackRound(bet);
+      });
+    });
+  }
+
+  private blackjackRound(bet: number): void {
+    const state = GameState.instance;
+    const deck = newDeck();
+    const player = [deck.shift()!, deck.shift()!];
+    const dealer = [deck.shift()!, deck.shift()!];
+    let playerTotal = blackjackTotal(player);
+    const playerBlackjack = playerTotal === 21;
+
+    const finish = (bust: boolean, currentBet: number) => {
+      let dealerTotal = blackjackTotal(dealer);
+      const dealerBlackjack = dealerTotal === 21;
+      if (!bust) {
+        while (!dealerBlackjack && dealerTotal < 17) {
+          dealer.push(deck.shift()!);
+          dealerTotal = blackjackTotal(dealer);
+        }
+      }
+      let resultLabel: string;
+      let payout: number;
+      if (bust) {
+        resultLabel = 'バースト……';
+        payout = 0;
+      } else if (playerBlackjack && !dealerBlackjack) {
+        resultLabel = 'ブラックジャック！！';
+        payout = Math.floor(currentBet * 2.5);
+      } else if (dealerTotal > 21) {
+        resultLabel = 'ディーラーが バースト！ 勝ち！';
+        payout = currentBet * 2;
+      } else if (playerTotal > dealerTotal) {
+        resultLabel = '勝ち！';
+        payout = currentBet * 2;
+      } else if (playerTotal === dealerTotal) {
+        resultLabel = '引き分け……';
+        payout = currentBet;
+      } else {
+        resultLabel = '負け……';
+        payout = 0;
+      }
+      if (payout > 0) state.gold += payout;
+      AudioManager.playSe(this, payout > currentBet ? 'level_up' : payout === currentBet ? 'cursor' : 'cancel');
+      const net = payout - currentBet;
+      const netLine = net > 0 ? `${net}G を 獲得した！` : net === 0 ? `掛け金の ${currentBet}G が 戻ってきました。` : `${currentBet}G を 失った。`;
+      this.showPlainMessage(
+        [`ディーラー: ${handStr(dealer)} (${dealerTotal})\nあなた: ${handStr(player)} (${playerTotal})\n${resultLabel}\n${netLine}`],
+        () => this.blackjackMenuLoop()
+      );
+    };
+
+    if (playerBlackjack) {
+      finish(false, bet);
+      return;
+    }
+
+    let currentBet = bet;
+    const turn = (firstTurn: boolean) => {
+      const opts = ['ヒット', 'スタンド'];
+      if (firstTurn && state.gold >= currentBet) opts.push('ダブルダウン');
+      this.showPlainMessage([`ディーラー: ${cardStr(dealer[0])} ??\nあなた: ${handStr(player)} (${playerTotal})\nどうする？`], () => {
+        this.openListMenu(opts, (idx) => {
+          const choice = opts[idx];
+          if (choice === 'ヒット') {
+            player.push(deck.shift()!);
+            playerTotal = blackjackTotal(player);
+            if (playerTotal > 21) {
+              finish(true, currentBet);
+            } else {
+              turn(false);
+            }
+          } else if (choice === 'ダブルダウン') {
+            state.gold -= currentBet;
+            currentBet *= 2;
+            player.push(deck.shift()!);
+            playerTotal = blackjackTotal(player);
+            finish(playerTotal > 21, currentBet);
+          } else {
+            finish(false, currentBet);
+          }
+        });
+      });
+    };
+    turn(true);
   }
 
   // ── フィールドのメインメニュー ────────────────────────────────
