@@ -5,8 +5,9 @@ import { BOSSES, BOSS_DEFEAT_FLAG, resolveDynamicBoss } from '../data/bosses';
 import { SUBQUEST_MONSTERS } from '../data/subquests';
 import { ITEMS } from '../data/items';
 import { SPELLS } from '../data/spells';
-import { effectiveAtk, effectiveDef, mostInjuredAlly, deadAlly } from '../battle/stats';
+import { mostInjuredAlly, deadAlly } from '../battle/stats';
 import { applyLevelUps } from '../battle/leveling';
+import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, getPhysicalReflectPct } from '../battle/combat';
 import { AudioManager } from '../audio/AudioManager';
 import type { MonsterDef, PartyMember } from '../data/types';
 
@@ -49,6 +50,14 @@ export class BattleScene extends Phaser.Scene {
   private rewardSpellName?: string;
   private rewardSpellJob?: string;
 
+  // スカラ/バイキルト(味方バフ)はPartyMember.tmpAtk/tmpDefに直接持たせるが、
+  // ルカニ/マヌーサ(敵デバフ)は1戦闘につきモンスターが1体しかいないため、
+  // このシーン側にスカラー値として保持する(旧版のtmpAtk/tmpDefと同じ符号判定)。
+  private monsterTmpAtk = 0;
+  private monsterTmpAtkTurns = 0;
+  private monsterTmpDef = 0;
+  private monsterTmpDefTurns = 0;
+
   init(data: {
     monsterId: string;
     defeatKey?: string;
@@ -58,12 +67,16 @@ export class BattleScene extends Phaser.Scene {
     rewardSpellJob?: string;
   }): void {
     const heroLevel = (GameState.instance.party.find((m) => m.hp > 0) ?? GameState.instance.party[0])?.level ?? 1;
-    this.monster =
+    // BOSSES/MONSTERS由来のオブジェクトは共有レジストリへの参照のため、そのまま
+    // 使うとルカニ等のデバフでtraits以外のフィールドを書き換えた際に汚染してしまう。
+    // 戦闘ごとに浅いコピーを作って独立させる。
+    const found =
       resolveDynamicBoss(data.monsterId, heroLevel) ??
       BOSSES[data.monsterId] ??
       SUBQUEST_MONSTERS[data.monsterId] ??
       MONSTERS[data.monsterId] ??
       MONSTERS.slime;
+    this.monster = { ...found };
     this.monsterHp = this.monster.maxHp;
     this.defeatKey = data.defeatKey;
     // ボスは旧版の_GQ_FLAGSと同じ実際のフラグ名を撃破時に立てる(サブクエストの
@@ -76,6 +89,17 @@ export class BattleScene extends Phaser.Scene {
     this.cursorIndex = 0;
     this.turnIndex = 0;
     this.turnOrder = [];
+    this.monsterTmpAtk = 0;
+    this.monsterTmpAtkTurns = 0;
+    this.monsterTmpDef = 0;
+    this.monsterTmpDefTurns = 0;
+    // 前回の戦闘で残っていたバフ/デバフを持ち越さない(旧版の戦闘終了時リセットに相当)。
+    GameState.instance.party.forEach((m) => {
+      m.tmpAtk = 0;
+      m.tmpAtkTurns = 0;
+      m.tmpDef = 0;
+      m.tmpDefTurns = 0;
+    });
   }
 
   create(): void {
@@ -128,9 +152,41 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private startRound(): void {
+    this.decrementBuffTurns();
     this.turnOrder = this.party.filter((m) => m.hp > 0);
     this.turnIndex = 0;
     this.promptNextActor();
+  }
+
+  // スカラ/バイキルト(味方)・ルカニ/マヌーサ(敵)の残りターン数を1減らし、
+  // 0になったら効果を解除する(旧版のtmpAtkDuration/tmpDefDurationの毎ターン更新を移植)。
+  private decrementBuffTurns(): void {
+    this.party.forEach((m) => {
+      if (m.tmpAtkTurns && m.tmpAtkTurns > 0) {
+        m.tmpAtkTurns--;
+        if (m.tmpAtkTurns <= 0) m.tmpAtk = 0;
+      }
+      if (m.tmpDefTurns && m.tmpDefTurns > 0) {
+        m.tmpDefTurns--;
+        if (m.tmpDefTurns <= 0) m.tmpDef = 0;
+      }
+    });
+    if (this.monsterTmpAtkTurns > 0) {
+      this.monsterTmpAtkTurns--;
+      if (this.monsterTmpAtkTurns <= 0) this.monsterTmpAtk = 0;
+    }
+    if (this.monsterTmpDefTurns > 0) {
+      this.monsterTmpDefTurns--;
+      if (this.monsterTmpDefTurns <= 0) this.monsterTmpDef = 0;
+    }
+  }
+
+  private get monsterAtkMod(): number {
+    return this.monsterTmpAtk > 0 ? 1.5 : this.monsterTmpAtk < 0 ? 0.5 : 1;
+  }
+
+  private get monsterDefMod(): number {
+    return this.monsterTmpDef > 0 ? 1.5 : this.monsterTmpDef < 0 ? 0.5 : 1;
   }
 
   private promptNextActor(): void {
@@ -242,10 +298,15 @@ export class BattleScene extends Phaser.Scene {
   private commandAttack(actor: PartyMember): void {
     this.clearMenu();
     this.busy = true;
-    const damage = Math.max(1, effectiveAtk(actor) - this.monster.def);
-    this.monsterHp -= damage;
+    const result = calculatePlayerAttack(actor, this.monster, this.monsterDefMod);
+    this.monsterHp -= result.value;
     this.updateHpDisplay();
-    this.log(`${actor.name}の こうげき！\n${this.monster.name}に ${damage}の ダメージ！`);
+    let msg = `${actor.name}の こうげき！\n${this.monster.name}に ${result.value}の ダメージ！`;
+    if (result.isMetalBody) msg = `${actor.name}の こうげき！\n${this.monster.name}に ${result.value}の ダメージ！\n手ごたえが なかった……`;
+    else if (result.isCritical) msg += `\n会心の 一撃！！`;
+    else if (result.elemResult === 'weak') msg += `\n弱点を ついた！`;
+    else if (result.elemResult === 'resist') msg += `\n手ごたえが うすい……`;
+    this.log(msg);
     this.punchMonster();
     this.time.delayedCall(800, () => this.afterActorTurn());
   }
@@ -258,11 +319,18 @@ export class BattleScene extends Phaser.Scene {
 
     if (spell.type === 'attack') {
       AudioManager.playSe(this, 'magic_cast');
-      const damage = Math.max(1, spell.value);
-      this.monsterHp -= damage;
-      this.updateHpDisplay();
-      this.log(`${actor.name}は ${spell.name}を となえた！\n${this.monster.name}に ${damage}の ダメージ！`);
-      this.punchMonster();
+      const result = calculateSpellDamage(spell.value, spell.element, this.monster);
+      if (result.immune) {
+        this.log(`${actor.name}は ${spell.name}を となえた！\n${this.monster.name}には まほうが ぜんぜん きかない！`);
+      } else {
+        this.monsterHp -= result.value;
+        this.updateHpDisplay();
+        let msg = `${actor.name}は ${spell.name}を となえた！\n${this.monster.name}に ${result.value}の ダメージ！`;
+        if (result.elemResult === 'weak') msg += `\nこうかは ばつぐんだ！`;
+        else if (result.elemResult === 'resist') msg += `\n手ごたえが うすい……`;
+        this.log(msg);
+        this.punchMonster();
+      }
     } else if (spell.type === 'heal') {
       AudioManager.playSe(this, 'magic_heal');
       if (spellId === 'zaorn') {
@@ -285,8 +353,30 @@ export class BattleScene extends Phaser.Scene {
       }
       this.updatePartyStatus();
     } else {
-      // support(バフ/デバフ)は今回のスコープでは実効果を持たせず、詠唱のみ再現する
-      this.log(`${actor.name}は ${spell.name}を となえた！`);
+      // support(バフ/デバフ)。旧版のtmpAtk/tmpDef(符号のみが判定に使われ、
+      // 正なら1.5倍・負なら0.5倍)とその残りターン数(3〜5ターン、ここでは3固定に
+      // 簡略化)を移植したもの。
+      AudioManager.playSe(this, 'magic_cast');
+      const turns = 3;
+      if (spell.id === 'skala') {
+        actor.tmpDef = spell.value || 20;
+        actor.tmpDefTurns = turns;
+        this.log(`${actor.name}は ${spell.name}を となえた！\n${actor.name}の しゅびりょくが あがった！`);
+      } else if (spell.id === 'baikil') {
+        actor.tmpAtk = spell.value || 30;
+        actor.tmpAtkTurns = turns;
+        this.log(`${actor.name}は ${spell.name}を となえた！\n${actor.name}の こうげきりょくが あがった！`);
+      } else if (spell.id === 'rukan') {
+        this.monsterTmpDef = -(spell.value || 20);
+        this.monsterTmpDefTurns = turns;
+        this.log(`${actor.name}は ${spell.name}を となえた！\n${this.monster.name}の しゅびりょくが さがった！`);
+      } else if (spell.id === 'manusa') {
+        this.monsterTmpAtk = -(spell.value || 20);
+        this.monsterTmpAtkTurns = turns;
+        this.log(`${actor.name}は ${spell.name}を となえた！\n${this.monster.name}は こんらんした もようだ！`);
+      } else {
+        this.log(`${actor.name}は ${spell.name}を となえた！`);
+      }
     }
     this.updatePartyStatus();
     this.time.delayedCall(900, () => this.afterActorTurn());
@@ -350,14 +440,30 @@ export class BattleScene extends Phaser.Scene {
     const alive = this.party.filter((m) => m.hp > 0);
     if (alive.length === 0) return;
     const target = alive[Math.floor(Math.random() * alive.length)];
-    const damage = Math.max(1, this.monster.atk - effectiveDef(target));
-    target.hp = Math.max(0, target.hp - damage);
-    this.log(`${this.monster.name}の こうげき！\n${target.name}は ${damage}の ダメージを うけた！`);
+    const result = calculateMonsterAttack(this.monster, target, this.monsterAtkMod);
+
+    if (result.evaded) {
+      this.log(`${this.monster.name}の こうげき！\n${target.name}は ひらりと かわした！`);
+    } else {
+      target.hp = Math.max(0, target.hp - result.value);
+      this.log(`${this.monster.name}の こうげき！\n${target.name}は ${result.value}の ダメージを うけた！`);
+
+      // 物理反射装備(はぐれメタルの鎧「刃」等)を持つ場合、受けたダメージの一部を跳ね返す。
+      const reflectPct = getPhysicalReflectPct(target.equipment);
+      if (reflectPct > 0) {
+        const reflectDmg = Math.max(1, Math.floor(result.value * reflectPct));
+        this.monsterHp -= reflectDmg;
+        this.updateHpDisplay();
+        this.log(`${this.monster.name}の こうげき！\n${target.name}は ${result.value}の ダメージを うけた！\n${target.name}の よろいが こうげきを はねかえした！\n${this.monster.name}に ${reflectDmg}の ダメージ！`);
+      }
+    }
     this.updatePartyStatus();
 
     this.time.delayedCall(900, () => {
       this.busy = false;
-      if (this.party.every((m) => m.hp <= 0)) {
+      if (this.monsterHp <= 0) {
+        this.onVictory();
+      } else if (this.party.every((m) => m.hp <= 0)) {
         this.onDefeat();
       } else {
         this.startRound();

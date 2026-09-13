@@ -29,6 +29,13 @@ export interface PartyMember {
   equipment: EquipmentSlots;
   inventory: string[]; // 旧版はアイテムを個人所持する(共有バッグではない)
   spells: string[]; // SpellDef.id の配列
+  // スカラ/バイキルト等による一時的な攻撃力/防御力バフ・デバフ(旧版のtmpAtk/tmpDef)。
+  // 符号のみが判定に使われ(値の大小はダメージ計算に影響しない)、値が正なら1.5倍、
+  // 負なら0.5倍の補正がかかる。turnsは残りターン数で0になると自動解除される。
+  tmpAtk?: number;
+  tmpAtkTurns?: number;
+  tmpDef?: number;
+  tmpDefTurns?: number;
 }
 
 export type ItemType = 'weapon' | 'armor' | 'shield' | 'helmet' | 'accessory' | 'tool';
@@ -67,6 +74,10 @@ export interface MonsterDef {
   def: number;
   exp: number;
   gold: number;
+  // 弱点/耐性/特殊体質のタグ(旧版のwindow.MONSTER_DATABASEのtraits配列をそのまま移植)。
+  // 例: weak_fire(火属性弱点), resist_physical(物理耐性), metal_body(ダメージ上限1),
+  // magic_immunity(呪文完全無効)等。src/battle/combat.tsのgetElementMultiplier参照。
+  traits?: string[];
 }
 
 export interface TownNpc {
