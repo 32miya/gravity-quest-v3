@@ -6,6 +6,7 @@ import { ITEMS } from '../data/items';
 import { SPELLS } from '../data/spells';
 import { effectiveAtk, effectiveDef, mostInjuredAlly, deadAlly } from '../battle/stats';
 import { applyLevelUps } from '../battle/leveling';
+import { AudioManager } from '../audio/AudioManager';
 import type { MonsterDef, PartyMember } from '../data/types';
 
 interface MenuOption {
@@ -92,6 +93,8 @@ export class BattleScene extends Phaser.Scene {
       keyboard.on('keydown-SPACE', () => this.confirmMenu());
     }
 
+    AudioManager.playBgm(this, this.defeatKey ? 'battle_boss' : 'battle_normal');
+
     this.updateHpDisplay();
     this.updatePartyStatus();
     this.log(`${this.monster.name}が あらわれた！`);
@@ -151,12 +154,14 @@ export class BattleScene extends Phaser.Scene {
     const n = this.menuOptions.length;
     this.cursorIndex = (this.cursorIndex + delta + n) % n;
     this.updateMenuCursor();
+    AudioManager.playSe(this, 'cursor');
   }
 
   private confirmMenu(): void {
     if (this.busy || this.menuOptions.length === 0) return;
     const opt = this.menuOptions[this.cursorIndex];
     if (opt.disabled) return;
+    AudioManager.playSe(this, 'decision');
     opt.action();
   }
 
@@ -230,12 +235,14 @@ export class BattleScene extends Phaser.Scene {
     actor.mp -= spell.mp;
 
     if (spell.type === 'attack') {
+      AudioManager.playSe(this, 'magic_cast');
       const damage = Math.max(1, spell.value);
       this.monsterHp -= damage;
       this.updateHpDisplay();
       this.log(`${actor.name}は ${spell.name}を となえた！\n${this.monster.name}に ${damage}の ダメージ！`);
       this.punchMonster();
     } else if (spell.type === 'heal') {
+      AudioManager.playSe(this, 'magic_heal');
       if (spellId === 'zaorn') {
         const target = deadAlly(this.party);
         if (target) {
@@ -271,6 +278,7 @@ export class BattleScene extends Phaser.Scene {
     actor.inventory.splice(itemIndex, 1);
 
     if (item?.effect === 'hp_recovery') {
+      AudioManager.playSe(this, 'heal');
       const target = mostInjuredAlly(this.party);
       if (target) {
         const healed = Math.min(target.maxHp - target.hp, item.value ?? 0);
@@ -368,6 +376,7 @@ export class BattleScene extends Phaser.Scene {
       m.exp += this.monster.exp;
       const result = applyLevelUps(m);
       if (!result.leveledUp) continue;
+      AudioManager.playSe(this, 'level_up');
       let msg = `チャララチャッチャッチャー♪\n${m.name}は レベル${result.newLevel}に なった！`;
       if (result.deltaHp > 0) msg += `\nさいだいHPが ${result.deltaHp} あがった！`;
       if (result.deltaMp > 0) msg += `\nさいだいMPが ${result.deltaMp} あがった！`;
@@ -398,6 +407,7 @@ export class BattleScene extends Phaser.Scene {
 
   private onDefeat(): void {
     this.clearMenu();
+    AudioManager.playBgm(this, 'game_over');
     this.log('パーティは ぜんめつしてしまった……');
     this.time.delayedCall(1400, () => this.scene.start('Title'));
   }

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
+import { AudioManager } from '../audio/AudioManager';
 
 // 旧版のタイトル画面(はじめから/ぼうけんのしょ/ふっかつのじゅもん/ぼうけんのしょを消す)
 // のうち、この縦切りプロトタイプでは「はじめから」のみ実装する。
@@ -14,6 +15,8 @@ export class TitleScene extends Phaser.Scene {
   }
 
   create(): void {
+    AudioManager.playBgm(this, 'title');
+
     const { width, height } = this.scale;
     this.add.text(width / 2, height * 0.3, 'GRAVITY QUEST', {
       fontSize: '28px',
@@ -55,6 +58,7 @@ export class TitleScene extends Phaser.Scene {
   private moveCursor(delta: number): void {
     this.cursorIndex = (this.cursorIndex + delta + this.menuLabels.length) % this.menuLabels.length;
     this.updateCursor();
+    AudioManager.playSe(this, 'cursor');
   }
 
   private updateCursor(): void {
@@ -65,6 +69,7 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private confirm(): void {
+    AudioManager.playSe(this, 'decision');
     if (this.cursorIndex === 0) {
       GameState.instance.startNewGame('ゆうしゃ');
       this.scene.start('Field');

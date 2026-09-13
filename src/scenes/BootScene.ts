@@ -3,6 +3,7 @@ import { buildTileAtlas, generateTileTextures } from '../render/TileTextures';
 import { MapRegistry } from '../data/MapRegistry';
 import { MONSTERS } from '../data/monsters';
 import { BOSSES } from '../data/bosses';
+import { AudioManager } from '../audio/AudioManager';
 import type { RawMapFile } from '../data/types';
 
 // 起動時に一度だけ実行し、このプロトタイプで使うテクスチャを生成する。
@@ -28,6 +29,12 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload(): void {
+    // 旧版のaudio/配下(全てローカル音源、CDN非依存)から、効果音は容量が
+    // 小さいため起動時に一括プリロードする。BGMは数百KB〜5MBと大きく
+    // スマホ回線での初回読み込みを重くするため、AudioManager側で
+    // 必要になったシーンでその場読み込みする方式にしている。
+    AudioManager.preloadSe(this);
+
     this.load.image('npc_elder', 'assets/images/npc_elder.png');
     this.load.image('npc_guard', 'assets/images/npc_guard.png');
     this.load.image('npc_man', 'assets/images/npc_man.png');

@@ -5,6 +5,7 @@ import { isSolidTile } from '../data/tileIds';
 import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE } from '../render/TileTextures';
 import { MONSTERS } from '../data/monsters';
 import { isBossNpcId } from '../data/bosses';
+import { AudioManager } from '../audio/AudioManager';
 import type { FieldMapDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
@@ -56,6 +57,7 @@ export class FieldScene extends Phaser.Scene {
     }
     this.map = MapRegistry.get(state.currentMapId)!;
     state.currentMapId = this.map.id; // エイリアス解決後の正規IDに揃える
+    AudioManager.playBgm(this, AudioManager.bgmKeyForMap(this.map.id));
 
     this.drawMapTiles();
     this.drawNpcs();
@@ -191,6 +193,7 @@ export class FieldScene extends Phaser.Scene {
 
         const exit = this.findExit(nx, ny);
         if (exit) {
+          AudioManager.playSe(this, 'stair');
           this.scene.start('Field', { mapId: exit.toMap, x: exit.toX, y: exit.toY });
           return;
         }
@@ -223,7 +226,10 @@ export class FieldScene extends Phaser.Scene {
     const target = this.map.npcs.find(
       (n) => this.isNpcActive(n) && Math.abs(n.tileX - state.posX) + Math.abs(n.tileY - state.posY) === 1
     );
-    if (target) this.showMessage(target);
+    if (target) {
+      AudioManager.playSe(this, 'decision');
+      this.showMessage(target);
+    }
   }
 
   // 旧版は1回の会話でtypeMessage()を複数回呼び、複数ページのメッセージボックスを
