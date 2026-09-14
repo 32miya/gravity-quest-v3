@@ -72,6 +72,9 @@ export class BootScene extends Phaser.Scene {
     // 最終状態のexternalMapDataをダンプ・変換した本物のマップデータ(184枚中172枚。
     // 45x405/405x45の大海原パディング用12枚はNPC/出口が0件のため今回は対象外)。
     this.load.json('maps', 'data/maps.json');
+
+    // 「ちず」で表示する一枚絵の世界地図(旧版がローカルに保持していた実画像)。
+    this.load.image('worldmap', 'assets/images/worldmap.jpg');
   }
 
   create(): void {

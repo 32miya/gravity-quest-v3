@@ -29,6 +29,7 @@ import { BET_OPTIONS, blackjackTotal, cardStr, evaluatePokerHand, handStr, newDe
 import type { Card } from '../data/casino';
 import { isSafeMapForWander, isWanderingNpc, randomWanderState, WANDER_CCW, WANDER_CW, WANDER_DIRS, WANDER_RADIUS } from '../data/npcWander';
 import type { WanderState } from '../data/npcWander';
+import { currentWorldPos, worldMapPos } from '../data/worldmap';
 import type { EquipmentSlots, FieldMapDef, ItemDef, PartyMember, SpellDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
@@ -114,6 +115,8 @@ export class FieldScene extends Phaser.Scene {
     this.cardHoldCursor = 0;
     this.cardHoldOnConfirm = undefined;
     this.cardHoldTexts = [];
+    this.worldMapOpen = false;
+    this.worldMapObjects = [];
   }
 
   create(): void {
@@ -178,32 +181,37 @@ export class FieldScene extends Phaser.Scene {
       keyboard.on(
         'keydown-ENTER',
         () =>
-          this.cardHoldOpen
-            ? this.confirmCardHold()
-            : this.listMenuOpen
-              ? this.confirmListMenu()
-              : this.inShop
-                ? this.confirmShopMenu()
-                : this.equipMenuOpen
-                  ? this.confirmEquipMenu()
-                  : this.interact()
+          this.worldMapOpen
+            ? this.closeWorldMap()
+            : this.cardHoldOpen
+              ? this.confirmCardHold()
+              : this.listMenuOpen
+                ? this.confirmListMenu()
+                : this.inShop
+                  ? this.confirmShopMenu()
+                  : this.equipMenuOpen
+                    ? this.confirmEquipMenu()
+                    : this.interact()
       );
       keyboard.on(
         'keydown-SPACE',
         () =>
-          this.cardHoldOpen
-            ? this.confirmCardHold()
-            : this.listMenuOpen
-              ? this.confirmListMenu()
-              : this.inShop
-                ? this.confirmShopMenu()
-                : this.equipMenuOpen
-                  ? this.confirmEquipMenu()
-                  : this.interact()
+          this.worldMapOpen
+            ? this.closeWorldMap()
+            : this.cardHoldOpen
+              ? this.confirmCardHold()
+              : this.listMenuOpen
+                ? this.confirmListMenu()
+                : this.inShop
+                  ? this.confirmShopMenu()
+                  : this.equipMenuOpen
+                    ? this.confirmEquipMenu()
+                    : this.interact()
       );
       keyboard.on('keydown-M', () => this.toggleFieldMenu());
       keyboard.on('keydown-ESC', () => {
-        if (this.equipMenuOpen) this.closeEquipMenu();
+        if (this.worldMapOpen) this.closeWorldMap();
+        else if (this.equipMenuOpen) this.closeEquipMenu();
       });
     }
   }
@@ -364,7 +372,7 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private tryMove(dx: number, dy: number): void {
-    if (this.isMoving || this.messageBox || this.inShop || this.equipMenuOpen || this.listMenuOpen || this.cardHoldOpen) return;
+    if (this.isMoving || this.messageBox || this.inShop || this.equipMenuOpen || this.listMenuOpen || this.cardHoldOpen || this.worldMapOpen) return;
     const state = GameState.instance;
     const nx = state.posX + dx;
     const ny = state.posY + dy;
@@ -1188,18 +1196,74 @@ export class FieldScene extends Phaser.Scene {
   // ── フィールドのメインメニュー ────────────────────────────────
   // 旧版のopenMainMenu()(はなす/じゅもん/どうぐ/つよさ/ちず/ふしぎな台帳/
   // マジックBOX)のうち、はなす(通常の移動+話しかけで代替済み)以外の
-  // 主要5項目(じゅもん/どうぐ/つよさ/そうび/台帳)を移植したもの。
-  // ちず(ワールドマップ表示)・マジックBOX(所持品の外部保管庫)は今回のスコープ外。
+  // 主要6項目(じゅもん/どうぐ/つよさ/そうび/ちず/台帳)を移植したもの。
+  // マジックBOX(所持品の外部保管庫)は今回のスコープ外。
   private toggleFieldMenu(): void {
     if (this.messageBox || this.inShop || this.equipMenuOpen || this.isMoving || this.listMenuOpen) return;
     AudioManager.playSe(this, 'decision');
-    this.openListMenu(['じゅもん', 'どうぐ', 'つよさ', 'そうび', '台帳', 'やめる'], (idx) => {
+    this.openListMenu(['じゅもん', 'どうぐ', 'つよさ', 'そうび', 'ちず', '台帳', 'やめる'], (idx) => {
       if (idx === 0) this.openFieldSpellMenu();
       else if (idx === 1) this.openFieldItemMenu();
       else if (idx === 2) this.openStatusView();
       else if (idx === 3) this.toggleEquipMenu();
-      else if (idx === 4) this.openSubstoryLedger();
+      else if (idx === 4) this.openWorldMap();
+      else if (idx === 5) this.openSubstoryLedger();
     });
+  }
+
+  // ── ちず(ワールドマップ) ──────────────────────────────────────
+  // 旧版のshowWorldMap()を移植したもの。一枚絵の世界地図(旧版がローカルに
+  // 保持していた実画像)の上に現在地マーカーを重ねて表示する。
+  private worldMapOpen = false;
+  private worldMapObjects: Phaser.GameObjects.GameObject[] = [];
+
+  private openWorldMap(): void {
+    const { width, height } = this.scale;
+    const state = GameState.instance;
+    const pos = currentWorldPos(this.map.id, state.lastFieldPos?.mapId ?? null);
+    const [px, py] = worldMapPos(pos.x, pos.y);
+
+    const bg = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.85).setScrollFactor(0).setDepth(90);
+    const title = this.add
+      .text(width / 2, height * 0.08, 'せ か い ち ず', { fontSize: '14px', color: '#d0e8ff', fontStyle: 'bold' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(91);
+
+    const mapWidth = width * 0.85;
+    const mapHeight = mapWidth * (755 / 800); // 旧版の実画像アスペクト比(800x755)
+    const mapImg = this.add
+      .image(width / 2, height * 0.46, 'worldmap')
+      .setDisplaySize(mapWidth, mapHeight)
+      .setScrollFactor(0)
+      .setDepth(91);
+    const imgTop = mapImg.y - mapImg.displayHeight / 2;
+    const imgLeft = mapImg.x - mapImg.displayWidth / 2;
+    const markerX = imgLeft + mapImg.displayWidth * (px / 100);
+    const markerY = imgTop + mapImg.displayHeight * (py / 100);
+    const marker = this.add.circle(markerX, markerY, 5, 0xff2222).setStrokeStyle(2, 0xffffff).setScrollFactor(0).setDepth(92);
+
+    const legend = this.add
+      .text(width / 2, height * 0.8, '● 現在地', { fontSize: '11px', color: '#ffb0b0' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(91);
+    const hint = this.add
+      .text(width / 2, height * 0.88, '▼ Enterで とじる', { fontSize: '11px', color: '#888888' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(91);
+
+    this.worldMapObjects = [bg, title, mapImg, marker, legend, hint];
+    this.worldMapOpen = true;
+    AudioManager.playSe(this, 'decision');
+  }
+
+  private closeWorldMap(): void {
+    this.worldMapObjects.forEach((o) => o.destroy());
+    this.worldMapObjects = [];
+    this.worldMapOpen = false;
+    AudioManager.playSe(this, 'cancel');
   }
 
   // ── ふしぎな台帳 ──────────────────────────────────────────────
