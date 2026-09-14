@@ -27,6 +27,8 @@ import {
 } from '../data/substories';
 import { BET_OPTIONS, blackjackTotal, cardStr, evaluatePokerHand, handStr, newDeck } from '../data/casino';
 import type { Card } from '../data/casino';
+import { isSafeMapForWander, isWanderingNpc, randomWanderState, WANDER_CCW, WANDER_CW, WANDER_DIRS, WANDER_RADIUS } from '../data/npcWander';
+import type { WanderState } from '../data/npcWander';
 import type { EquipmentSlots, FieldMapDef, ItemDef, PartyMember, SpellDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
@@ -136,6 +138,7 @@ export class FieldScene extends Phaser.Scene {
 
     this.drawMapTiles();
     this.drawNpcs();
+    this.initNpcWander();
 
     this.player = this.add.sprite(
       state.posX * TILE_PX + TILE_PX / 2,
@@ -267,6 +270,7 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private drawNpcs(): void {
+    this.npcSpriteMap.clear();
     this.map.npcs.filter((npc) => this.isNpcActive(npc)).forEach((npc) => {
       const sprite = this.add.sprite(
         npc.tileX * TILE_PX + TILE_PX / 2,
@@ -276,11 +280,83 @@ export class FieldScene extends Phaser.Scene {
       const scale = (TILE_PX * 0.9) / sprite.height;
       sprite.setScale(scale);
       sprite.setData('npc', npc);
+      this.npcSpriteMap.set(npc, sprite);
     });
   }
 
   private isSolid(x: number, y: number): boolean {
     return isSolidTile(this.map.tiles[y][x], this.map.id);
+  }
+
+  // ── NPCの徘徊 ─────────────────────────────────────────────────
+  // 旧版のinitNpcWander()/tickNpcWander()を移植したもの。町の住人が
+  // ホーム地点から半径3マス以内をランダム/時計回り/反時計回りに歩き回る。
+  private npcSpriteMap = new Map<TownNpc, Phaser.GameObjects.Sprite>();
+  private wanderState = new Map<TownNpc, WanderState>();
+
+  private initNpcWander(): void {
+    this.wanderState.clear();
+    if (!isSafeMapForWander(this.map.id)) return;
+    this.map.npcs.forEach((npc) => {
+      if (!this.isNpcActive(npc) || !isWanderingNpc(npc.id)) return;
+      this.wanderState.set(npc, randomWanderState(npc.tileX, npc.tileY));
+    });
+  }
+
+  private tickNpcWander(): void {
+    if (this.wanderState.size === 0) return;
+    const state = GameState.instance;
+    const canStep = (w: WanderState, x: number, y: number): boolean => {
+      if (x < 1 || y < 1 || x >= this.map.widthTiles - 1 || y >= this.map.heightTiles - 1) return false;
+      if (Math.abs(x - w.homeX) > WANDER_RADIUS || Math.abs(y - w.homeY) > WANDER_RADIUS) return false;
+      if (this.isSolid(x, y)) return false;
+      if (this.findExit(x, y)) return false;
+      if (this.map.npcs.some((n) => this.isNpcActive(n) && n.tileX === x && n.tileY === y)) return false;
+      if (state.posX === x && state.posY === y) return false;
+      return true;
+    };
+
+    this.wanderState.forEach((w, npc) => {
+      if (Math.random() < 0.5) return; // 50%でその歩数はスキップ(自然なランダム感)
+      let moved: [number, number] | null = null;
+      if (w.pattern === 'cw' || w.pattern === 'ccw') {
+        const order = w.pattern === 'cw' ? WANDER_CW : WANDER_CCW;
+        for (let tries = 0; tries < 4; tries++) {
+          const [dx, dy] = order[w.dirIdx % 4];
+          const nx = npc.tileX + dx;
+          const ny = npc.tileY + dy;
+          if (canStep(w, nx, ny)) {
+            moved = [nx, ny];
+            break;
+          }
+          w.dirIdx = (w.dirIdx + 1) % 4; // 突き当たり→次の向きへ
+        }
+      } else {
+        const dirs = [...WANDER_DIRS].sort(() => Math.random() - 0.5);
+        for (const [dx, dy] of dirs) {
+          const nx = npc.tileX + dx;
+          const ny = npc.tileY + dy;
+          if (canStep(w, nx, ny)) {
+            moved = [nx, ny];
+            break;
+          }
+        }
+      }
+      if (!moved) return;
+      const [nx, ny] = moved;
+      npc.tileX = nx;
+      npc.tileY = ny;
+      const sprite = this.npcSpriteMap.get(npc);
+      if (sprite) {
+        this.tweens.add({
+          targets: sprite,
+          x: nx * TILE_PX + TILE_PX / 2,
+          y: ny * TILE_PX + TILE_PX / 2,
+          duration: 260,
+          ease: 'Linear',
+        });
+      }
+    });
   }
 
   private findExit(x: number, y: number) {
@@ -315,6 +391,7 @@ export class FieldScene extends Phaser.Scene {
           return;
         }
         this.checkEncounter();
+        this.tickNpcWander();
       },
     });
   }
