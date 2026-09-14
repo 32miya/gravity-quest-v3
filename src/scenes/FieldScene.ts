@@ -34,6 +34,7 @@ import {
 import { getPostgameNpcs } from '../data/postgameNpcs';
 import { changeClass, otherJobs } from '../data/classChange';
 import { BASE_FACING_RIGHT, extIdForJob, partyTextureKey } from '../data/partySprites';
+import { decoDisplayScale } from '../data/decoAssets';
 import { BET_OPTIONS, blackjackTotal, cardStr, evaluatePokerHand, handStr, newDeck } from '../data/casino';
 import type { Card } from '../data/casino';
 import { isSafeMapForWander, isWanderingNpc, randomWanderState, WANDER_CCW, WANDER_CW, WANDER_DIRS, WANDER_RADIUS } from '../data/npcWander';
@@ -283,6 +284,11 @@ export class FieldScene extends Phaser.Scene {
   private npcTextureKey(npc: TownNpc): string {
     const id = npc.id.toLowerCase();
     if (this.textures.exists(npc.id)) return npc.id; // npc_elder/npc_guard等、id自体がキーと一致
+    // 大型装飾(石像/噴水等)の当たり判定確保だけを目的にした完全無描画id
+    // (旧版でも何も描画しない、index.html該当分岐で確認済み)。
+    if (id === 'obj_fill' || id === 'obj_statue_foot' || id === 'obj_flower_fill' || id === 'obj_fountain_fill') {
+      return 'invisible';
+    }
     if (id.includes('chest')) return 'obj_chest';
     if (
       id.startsWith('deco_') ||
@@ -320,13 +326,23 @@ export class FieldScene extends Phaser.Scene {
   private drawNpcs(): void {
     this.npcSpriteMap.clear();
     this.map.npcs.filter((npc) => this.isNpcActive(npc)).forEach((npc) => {
-      const sprite = this.add.sprite(
-        npc.tileX * TILE_PX + TILE_PX / 2,
-        npc.tileY * TILE_PX + TILE_PX / 2,
-        this.npcTextureKey(npc)
-      );
-      const scale = (TILE_PX * 0.9) / sprite.height;
-      sprite.setScale(scale);
+      const texKey = this.npcTextureKey(npc);
+      const sprite = this.add.sprite(npc.tileX * TILE_PX + TILE_PX / 2, npc.tileY * TILE_PX + TILE_PX / 2, texKey);
+      // 石像/本棚/街灯/井戸/垂れ幕等、タイルより縦長の装飾は旧版と同じく
+      // 中央寄せではなく下端基準で配置する(地面から生えて見えるように)。
+      // アスペクト比(高さ/幅)が明らかに縦長なテクスチャを判定基準にすることで、
+      // 個々のid列挙に頼らず新しい装飾テクスチャを追加しても自動的に対応する。
+      const isTallDeco = (npc.id.startsWith('deco_') && texKey === npc.id) || sprite.height > sprite.width * 1.3;
+      if (isTallDeco) {
+        const scale = decoDisplayScale(npc.id);
+        const targetH = TILE_PX * scale;
+        sprite.setScale(targetH / sprite.height);
+        sprite.setOrigin(0.5, 1);
+        sprite.setPosition(npc.tileX * TILE_PX + TILE_PX / 2, npc.tileY * TILE_PX + TILE_PX);
+      } else {
+        const scale = (TILE_PX * 0.9) / sprite.height;
+        sprite.setScale(scale);
+      }
       sprite.setData('npc', npc);
       this.npcSpriteMap.set(npc, sprite);
     });

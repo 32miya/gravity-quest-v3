@@ -1,11 +1,13 @@
 import Phaser from 'phaser';
 import { buildTileAtlas, generateTileTextures } from '../render/TileTextures';
+import { generateDecoTextures } from '../render/DecoTextures';
 import { MapRegistry } from '../data/MapRegistry';
 import { MONSTERS } from '../data/monsters';
 import { BOSSES } from '../data/bosses';
 import { SUBQUEST_MONSTERS } from '../data/subquests';
 import { AudioManager } from '../audio/AudioManager';
 import { PARTY_EXT_IDS, partyTextureKey } from '../data/partySprites';
+import { DECO_ASSET_NAMES } from '../data/decoAssets';
 import type { RawMapFile } from '../data/types';
 
 // 起動時に一度だけ実行し、このプロトタイプで使うテクスチャを生成する。
@@ -100,6 +102,12 @@ export class BootScene extends Phaser.Scene {
         this.load.image(partyTextureKey(extId, part), `assets/party/${extId}_${part}.png`);
       });
     });
+
+    // 装飾オブジェクト(deco_*、旧版のdeco/フォルダの実画像175枚、
+    // src/data/decoAssets.ts参照)。
+    DECO_ASSET_NAMES.forEach((name) => {
+      this.load.image(`deco_${name}`, `assets/deco/${name}.png`);
+    });
   }
 
   create(): void {
@@ -108,6 +116,11 @@ export class BootScene extends Phaser.Scene {
 
     this.makeSolidTexture('tile_wall', 0x555555); // まだチップ未移植のタイル(壁等)の代用
     this.makeSolidTexture('npc', 0x50c878); // 未対応NPC種別用の代用(将来の種別追加時のフォールバック)
+    // 大型装飾の当たり判定確保専用マーカー(obj_fill/obj_statue_foot等)。
+    // 旧版でも何も描画しないため、完全な透明テクスチャにする。
+    this.add.graphics().generateTexture('invisible', 1, 1);
+    // 主要な装飾オブジェクト(obj_deco_*、旧版の手続き描画フォールバックを移植)。
+    generateDecoTextures(this);
     this.makeChestTexture('obj_chest');
     this.makeDecoTexture('obj_deco');
 
