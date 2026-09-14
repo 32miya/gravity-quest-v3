@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>GRALER PERFECT MOBILE VER</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Roboto:wght@900&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka+One&display=swap');
+
+        /* --- BACKGROUND & MOBILE OPTIMIZATION --- */
+        body { 
+            margin: 0; padding: 0; color: #fff; font-family: 'Roboto', sans-serif; 
+            touch-action: none; 
+            user-select: none; 
+            -webkit-user-select: none; 
+            -webkit-touch-callout: none;
+            -ms-user-select: none;
+            width: 100vw; display: flex; flex-direction: column; align-items: center; 
+            background-color: #220000;
+            height: 100vh;
+            height: calc(var(--vh, 1vh) * 100);
+            overflow: hidden; 
+            overscroll-behavior-y: none;
+        }
+        .bg-layer { position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: -1; background: repeating-conic-gradient(from 0deg, #500 0deg 15deg, #300 15deg 30deg); pointer-events: none; }
+
+        /* --- DATA COUNTER --- */
+        #data-counter {
+            width: 100%; max-width: 480px; background: #000; border-bottom: 4px solid #444; 
+            padding: 5px 10px; box-sizing: border-box; display: grid; grid-template-columns: 1fr 1fr 1fr; 
+            grid-gap: 5px; font-family: 'Share Tech Mono', monospace; z-index: 100; box-shadow: 0 5px 10px rgba(0,0,0,0.5);
+            position: relative; 
+        }
+        .dc-item { background: #111; border: 1px solid #333; border-radius: 4px; padding: 2px 5px; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+        .dc-label { font-size: 10px; color: #aaa; margin-bottom: 2px; }
+        .dc-val-big { font-size: 24px; color: #ff3333; font-weight: bold; text-shadow: 0 0 5px #f00; }
+        .dc-val-reg { font-size: 14px; color: #00ff00; } 
+        .dc-prob { font-size: 11px; color: #ffaa00; }
+        .dc-row-main { grid-column: span 3; display: flex; justify-content: space-around; margin-bottom: 5px; background: #220505; padding: 5px; border-radius: 5px; border: 1px solid #500; pointer-events: none; }
+        .dc-big-seg { text-align: center; }
+
+        /* QUIT BUTTON */
+        .btn-quit {
+            position: absolute; top: 8px; right: 8px;
+            background: linear-gradient(#ff4444, #aa0000); color: white;
+            border: 1px solid #ffaaaa; border-radius: 4px; font-size: 12px; font-weight: bold;
+            padding: 6px 12px; cursor: pointer; box-shadow: 0 2px 4px rgba(0,0,0,0.5); z-index: 10;
+            -webkit-tap-highlight-color: transparent;
+            touch-action: manipulation;
+        }
+        .btn-quit:active { top: 9px; box-shadow: 0 1px 2px rgba(0,0,0,0.5); }
+
+        /* --- SLUMP GRAPH --- */
+        #graph-container {
+            width: 100%; max-width: 480px; height: 50px; background: #001100; 
+            border: 1px solid #004400; position: relative; margin-top: -1px; overflow: hidden; flex-shrink: 0; pointer-events: none;
+        }
+        .graph-line { stroke: #00ff00; stroke-width: 2; fill: none; }
+        .graph-axis { stroke: #004400; stroke-width: 1; stroke-dasharray: 2; }
+        .graph-label { position: absolute; font-size: 10px; color: #00aa00; font-family: 'Share Tech Mono'; padding: 2px; }
+        .graph-diff { position: absolute; right: 5px; top: 5px; font-size: 14px; font-weight: bold; color: #fff; }
+
+        /* --- CABINET --- */
+        #cabinet { width: 100%; max-width: 480px; flex-grow: 1; position: relative; display: flex; flex-direction: column; box-sizing: border-box; background-color: #111; border-left: 12px solid #333; border-right: 12px solid #333; box-shadow: 0 0 80px rgba(0,0,0,0.8), 0 0 20px #000; overflow: hidden; border-top: 4px solid #ff0055; }
+        .side-light { position: absolute; top: 0; bottom: 0; width: 8px; background: #222; z-index: 60; display: flex; flex-direction: column; justify-content: space-around; padding: 10px 0; pointer-events: none; }
+        .side-light-left { left: -10px; border-right: 1px solid #000; }
+        .side-light-right { right: -10px; border-left: 1px solid #000; }
+        .led-dot { width: 6px; height: 6px; border-radius: 50%; background: #444; margin: 0 auto; transition: background 0.1s; }
+        .led-on { background: #ff0055; box-shadow: 0 0 5px #ff0055; }
+
+        /* --- REELS --- */
+        .reels-section { 
+            flex-shrink: 0; background: #000; position: relative; display: flex; align-items: center; justify-content: center; 
+            padding: 10px 20px; background-image: repeating-linear-gradient(45deg, #111 0, #111 10px, #080808 10px, #080808 20px); border-bottom: 2px solid #555; min-height: 180px; 
+            pointer-events: none;
+        }
+        .reel-window-frame { width: 100%; height: 200px; border: 6px solid #a0a0a0; border-radius: 8px; background: #fff; position: relative; overflow: hidden; box-shadow: 0 0 20px rgba(0,0,0,1); display: flex; }
+        .line-indicator { position: absolute; left:0; width: 100%; height: 0; border-top: 3px solid rgba(255,0,0,0.7); z-index: 30; display: none; box-shadow: 0 0 8px red; }
+        .line-mid { top: 50%; } .line-top { top: calc(50% - 66px); } .line-bot { top: calc(50% + 66px); } .line-cross-1 { top: 50%; height: 3px; background: rgba(255,0,0,0.7); border:none; transform: rotate(18deg); width: 110%; left: -5%; } .line-cross-2 { top: 50%; height: 3px; background: rgba(255,0,0,0.7); border:none; transform: rotate(-18deg); width: 110%; left: -5%; }
+        
+        .reel-col { flex: 1; height: 100%; position: relative; overflow: hidden; background: #fdfdfd; border-right: 2px solid #888; }
+        .reel-strip { position: absolute; top: 0; left: 0; width: 100%; will-change: transform; transform: translateZ(0); }
+        .symbol { width: 100%; height: 66.66px; display: flex; justify-content: center; align-items: center; box-sizing: border-box; border-bottom: 1px solid rgba(0,0,0,0.1); }
+        .symbol img { width: 90%; height: 90%; object-fit: contain; }
+        .blur { filter: blur(2px); }
+
+        /* --- MID SECTION --- */
+        .mid-section { background: #000; padding: 5px 15px; display: flex; justify-content: space-between; align-items: center; border-top: 2px solid #333; border-bottom: 2px solid #333; box-shadow: inset 0 0 30px #222; position: relative; z-index: 10; flex-shrink: 0; height: 75px; pointer-events: none; }
+        
+        /* GOGO LAMP UPDATE */
+        .gogo-lamp-frame { width: 90px; height: 90px; background: transparent; border: none; position: relative; overflow: visible; display:flex; justify-content:center; align-items:center; margin-top: -10px; }
+        .gogo-lamp-img { width: 100%; height: 100%; object-fit: contain; opacity: 0.15; filter: grayscale(100%) brightness(0.2) drop-shadow(0 0 2px rgba(255,0,255,0.3)); transition: opacity 0.1s, filter 0.1s; }
+        
+        .gogo-active-std { opacity: 1 !important; filter: drop-shadow(0 0 10px #ff00de) drop-shadow(0 0 25px #ff00de) drop-shadow(0 0 40px #ff00de) brightness(1.3) !important; animation: floatAnim 2s infinite ease-in-out !important; }
+        .gogo-active-slow { animation: slowFadeIn 1.5s forwards, floatAnim 2s infinite ease-in-out !important; }
+        .gogo-active-flash { animation: flashLight 0.5s ease-out forwards, floatAnim 2s infinite ease-in-out !important; }
+        
+        @keyframes floatAnim { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+        @keyframes slowFadeIn { 0% { opacity: 0.15; filter: grayscale(100%) brightness(0.2); } 100% { opacity: 1; filter: drop-shadow(0 0 10px #ff00de) drop-shadow(0 0 25px #ff00de) drop-shadow(0 0 40px #ff00de) brightness(1.3); } }
+        @keyframes flashLight { 0% { opacity: 0; } 20% { opacity: 1; filter: drop-shadow(0 0 30px #fff); } 40% { opacity: 0; } 60% { opacity: 1; filter: drop-shadow(0 0 30px #fff); } 80% { opacity: 0; } 100% { opacity: 1; filter: drop-shadow(0 0 10px #ff00de) drop-shadow(0 0 25px #ff00de) drop-shadow(0 0 40px #ff00de) brightness(1.3); } }
+
+        .info-panel { display: flex; flex-direction: column; gap: 3px; width: 120px; }
+        .digital-wrapper { background: #050505; border: 1px solid #333; border-radius: 3px; padding: 2px 6px; display: flex; justify-content: space-between; align-items: center; }
+        .value-txt { font-family: 'Courier New', monospace; font-size: 16px; color: #ff3333; text-shadow: 0 0 3px #ff0000; font-weight: bold; }
+
+        /* --- CONTROL SECTION --- */
+        .control-section { 
+            flex-grow: 1; justify-content: center;
+            background: linear-gradient(to bottom, #222, #000); 
+            padding: 10px; border-top: 4px solid gold; display: flex; flex-direction: column; 
+            align-items: center; gap: 12px; box-shadow: 0 -5px 15px rgba(0,0,0,0.5); position: relative; 
+        }
+        .msg-display { 
+            background: #000; color: #ffaa00; padding: 6px 20px; border-radius: 15px; 
+            border: 1px solid #444; font-size: 15px; font-weight: bold; min-width: 200px; 
+            text-align: center; z-index: 2; margin-bottom: 2px; pointer-events: none;
+        }
+        .controls-wrapper { display: flex; width: 100%; justify-content: space-around; align-items: center; position: relative; z-index: 2; max-width: 440px; }
+        .slot-btn { border: none; outline: none; cursor: pointer; position: relative; touch-action: manipulation; transition: top 0.1s; -webkit-tap-highlight-color: transparent; }
+        
+        .btn-stop { width: 16vw; height: 16vw; max-width: 75px; max-height: 75px; min-width: 55px; min-height: 55px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #e04040, #900000); box-shadow: 0 4px 0 #500000; border: 3px solid #ff6666; color: white; font-weight: bold; font-size: 12px; }
+        .btn-stop:active:not(:disabled) { top: 3px; box-shadow: 0 1px 0 #500000; } .btn-stop:disabled { filter: grayscale(0.8); top: 3px; box-shadow: none; } .btn-stop.active-btn { background: radial-gradient(circle at 35% 35%, #ff5555, #aa0000); border-color: #ffaaaa; box-shadow: 0 0 10px #ff0000; }
+        
+        .btn-bet { width: 14vw; height: 14vw; max-width: 60px; max-height: 60px; min-width: 45px; min-height: 45px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #44aa44, #005500); box-shadow: 0 3px 0 #003300; border: 2px solid #88ff88; color: #fff; font-size: 11px; display:flex; justify-content:center; align-items:center; line-height:1.2; }
+        .btn-bet:active { top: 3px; box-shadow: 0 1px 0 #003300; }
+        .btn-bet:disabled { filter: grayscale(0.5) brightness(0.7); opacity: 0.8; }
+        
+        .lever-area { width: 50px; height: 75px; position: relative; display: flex; justify-content: center; align-items: flex-end; cursor: pointer; z-index: 5; margin: 0 8px; -webkit-tap-highlight-color: transparent; }
+        .lever-base { width: 45px; height: 18px; background: #222; border-radius: 50%; border: 1px solid #555; position: absolute; bottom: 0; pointer-events: none;}
+        .lever-stick { width: 8px; height: 55px; background: #ccc; border-radius: 4px; position: absolute; bottom: 10px; transform-origin: bottom center; transition: transform 0.15s; pointer-events: none;}
+        .lever-knob { width: 34px; height: 34px; background: radial-gradient(circle at 30% 30%, #222, #000); border-radius: 50%; position: absolute; top: -16px; left: -13px; }
+        .lever-active .lever-stick { transform: rotateX(45deg) scaleY(0.9); }
+
+        .btn-auto {
+            width: 45px; height: 45px; border-radius: 50%;
+            background: #333; color: #888; border: 2px solid #555;
+            font-size: 10px; font-weight: bold;
+            display: flex; justify-content: center; align-items: center;
+            cursor: pointer; box-shadow: 0 2px 5px rgba(0,0,0,0.5);
+            margin-left: 8px; -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+        }
+        .btn-auto.auto-on {
+            background: #ffcc00; color: #000; border-color: #fff;
+            box-shadow: 0 0 10px #ffcc00; animation: glow 1s infinite alternate;
+        }
+        @keyframes glow { from{box-shadow:0 0 5px #ffcc00;} to{box-shadow:0 0 15px #ffcc00;} }
+
+        /* --- OVERLAYS --- */
+        #start-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(100,0,0,0.95); z-index: 2000; display: flex; flex-direction: column; justify-content: center; align-items: center; background-image: repeating-conic-gradient(from 0deg, rgba(0,0,0,0.2) 0deg 10deg, transparent 10deg 20deg); }
+        .start-btn { background: #ff0055; color: white; font-size: 24px; font-weight: bold; padding: 20px 40px; border: 4px solid white; border-radius: 10px; cursor: pointer; animation: pulse 1s infinite; box-shadow: 0 10px 20px rgba(0,0,0,0.5); -webkit-tap-highlight-color: transparent; touch-action: manipulation;}
+        @keyframes pulse { 0%{transform:scale(1);} 50%{transform:scale(1.05);} 100%{transform:scale(1);} }
+
+        #overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.92); z-index: 1000; display: none; flex-direction: column; justify-content: center; align-items: center; }
+        .win-modal { background: linear-gradient(135deg, gold, #ffaa00); padding: 30px; border-radius: 20px; text-align: center; border: 6px solid #fff; box-shadow: 0 0 50px #ffaa00; transform: scale(1.1); pointer-events: auto; display:flex; flex-direction:column; align-items:center; min-width: 250px; }
+        
+        .btn-action {
+            padding: 15px 20px; color: #fff; border: 2px solid rgba(255,255,255,0.5); border-radius: 10px;
+            font-size: 16px; font-weight: bold; cursor: pointer; box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            text-shadow: 0 1px 2px #000; touch-action: manipulation; width: 100%; box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .btn-action:active { transform: scale(0.97); box-shadow: 0 2px 3px rgba(0,0,0,0.3); }
+
+        /* BONUS POPUP EFFECT */
+        #bonus-popup {
+            position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+            font-family: 'Fredoka One', cursive; font-size: 55px; color: #ff00de;
+            text-shadow: 3px 3px 0 #fff, -3px -3px 0 #fff, 0 0 30px #ff00de, 0 0 50px #ff00de;
+            z-index: 3000; pointer-events: none; transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.5s;
+            opacity: 0; white-space: nowrap; text-align: center; line-height: 1.1;
+        }
+    </style>
+</head>
+<body>
+
+<div class="bg-layer"></div>
+<div id="bonus-popup">BIG<br>BONUS!!</div>
+
+<div id="data-counter">
+    <button id="btn-quit" class="btn-quit">QUIT</button>
+    <div class="dc-row-main" style="padding-right: 55px;">
+        <div class="dc-big-seg"><div class="dc-label">CURRENT GAMES</div><div class="dc-val-big" id="dc-current">0</div></div>
+        <div class="dc-big-seg"><div class="dc-label">TOTAL GAMES</div><div class="dc-val-reg" id="dc-total">0</div></div>
+    </div>
+    <div class="dc-item"><div class="dc-label">BIG PROB</div><div class="dc-prob" id="dc-prob-big">1/-</div></div>
+    <div class="dc-item"><div class="dc-label">REG PROB</div><div class="dc-prob" id="dc-prob-reg">1/-</div></div>
+    <div class="dc-item"><div class="dc-label">COMBINED</div><div class="dc-prob" id="dc-prob-total">1/-</div></div>
+</div>
+
+<div id="graph-container">
+    <div class="graph-label" style="top:2px; left:2px;">SLUMP GRAPH</div>
+    <div class="graph-diff" id="diff-val">+0</div>
+    <svg id="slump-svg" width="100%" height="100%"></svg>
+</div>
+
+<div id="start-overlay">
+    <!-- CHANGED TEXT TO GRALER HERE -->
+    <div style="font-family:'Fredoka One', cursive; font-size:45px; color:#ffcc00; text-shadow:3px 3px 0 #ff0000, -1px -1px 0 #fff; margin-bottom:10px; transform:skewX(-10deg);">GRALER</div>
+    <div style="color:white; margin-bottom:40px; font-weight:bold; font-size:20px; letter-spacing:2px; text-shadow: 0 2px 4px #000;">SIMULATOR</div>
+    <button class="start-btn" id="sound-start-btn">GAME START</button>
+</div>
+
+<div id="cabinet">
+    <div class="side-light side-light-left" id="led-left"></div>
+    <div class="side-light side-light-right" id="led-right"></div>
+
+    <div class="reels-section">
+        <div class="reel-window-frame">
+            <div class="line-indicator line-top" id="line-top"></div>
+            <div class="line-indicator line-mid" id="line-mid"></div>
+            <div class="line-indicator line-bot" id="line-bot"></div>
+            <div class="line-indicator line-cross-1" id="line-cross-1"></div>
+            <div class="line-indicator line-cross-2" id="line-cross-2"></div>
+            <div class="reel-col"><div class="reel-strip" id="reel-1"></div></div>
+            <div class="reel-col"><div class="reel-strip" id="reel-2"></div></div>
+            <div class="reel-col"><div class="reel-strip" id="reel-3"></div></div>
+        </div>
+    </div>
+
+    <div class="mid-section">
+        <div class="gogo-lamp-frame">
+            <!-- アップデートした宇宙飛行士GoGoランプ画像 -->
+            <img src="/assets/casino/images/gogo_lamp.png" class="gogo-lamp-img" id="gogo-lamp">
+        </div>
+        <div class="info-panel">
+            <div class="digital-wrapper"><span style="font-size:10px;color:#aaa;">CREDIT</span><span class="value-txt" id="credit-val">1000</span></div>
+            <div class="digital-wrapper"><span style="font-size:10px;color:#aaa;">PAYOUT</span><span class="value-txt" id="payout-val">0</span></div>
+        </div>
+    </div>
+
+    <div class="control-section">
+        <div class="control-info-strip" style="font-size:10px; pointer-events: none;">INSERT 3 COINS • PRESS START • STOP REELS</div>
+        <div class="msg-display" id="msg-text">INSERT COINS</div>
+        <div class="controls-wrapper">
+            <button class="slot-btn btn-bet" id="btn-bet">MAX<br>BET</button>
+            <div class="lever-area" id="lever-container">
+                <div class="lever-base"></div>
+                <div class="lever-stick" id="lever-stick"><div class="lever-knob"></div></div>
+            </div>
+            <button class="slot-btn btn-stop" id="stop-1" disabled>STOP</button>
+            <button class="slot-btn btn-stop" id="stop-2" disabled>STOP</button>
+            <button class="slot-btn btn-stop" id="stop-3" disabled>STOP</button>
+            <button class="btn-auto" id="btn-auto">AUTO</button>
+        </div>
+    </div>
+</div>
+
+<div id="overlay">
+    <div class="win-modal">
+        <h2 id="result-title" style="margin:0 0 10px 0; font-size:28px; text-shadow:1px 1px 0 #fff;">RESULT</h2>
+        <div style="background:rgba(0,0,0,0.1); padding:15px; border-radius:10px; width:100%; box-sizing:border-box; margin-bottom:20px; border:2px inset rgba(0,0,0,0.2);">
+            <div style="font-size:12px; color:#555; font-weight:bold;">獲得差枚数</div>
+            <div id="end-score" style="font-size:40px; font-weight:900; font-family:'Share Tech Mono', monospace; text-shadow:1px 1px 2px rgba(0,0,0,0.3); margin-top:5px;">+0</div>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:12px; width:100%;">
+            <button class="btn-action" id="btn-continue" style="background:linear-gradient(to bottom, #4caf50, #006600);">続きからプレイ</button>
+            <button class="btn-action" id="btn-title" style="background:linear-gradient(to bottom, #f44336, #990000);">タイトルに戻る</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    // モバイルブラウザ特有の操作を徹底ブロック
+    document.addEventListener('contextmenu', event => event.preventDefault()); 
+    document.addEventListener('touchmove', event => { if (event.cancelable) event.preventDefault(); }, { passive: false }); 
+    document.addEventListener('dblclick', event => { event.preventDefault(); }, { passive: false }); 
+
+    /* --- AUDIO --- */
+    let audioCtx = null;
+    let bgmNodes = [];
+
+    const resumeAudio = () => { if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume(); };
+    document.addEventListener('touchstart', resumeAudio, {passive: true});
+    document.addEventListener('click', resumeAudio, {passive: true});
+
+    function playTone(freq, type, duration, vol=0.1, delay=0) {
+        if(!audioCtx) return;
+        try {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = type; osc.frequency.value = freq;
+            gain.gain.setValueAtTime(vol, audioCtx.currentTime + delay);
+            gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + delay + duration);
+            osc.connect(gain); gain.connect(audioCtx.destination);
+            osc.start(audioCtx.currentTime + delay); osc.stop(audioCtx.currentTime + delay + duration);
+        } catch(e) {}
+    }
+    
+    function playNoise(duration, vol=0.1) {
+        if(!audioCtx) return;
+        try {
+            const bufferSize = audioCtx.sampleRate * duration;
+            const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < bufferSize; i++) { data[i] = Math.random() * 2 - 1; }
+            const noise = audioCtx.createBufferSource();
+            noise.buffer = buffer;
+            const gain = audioCtx.createGain();
+            gain.gain.value = vol; gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+            noise.connect(gain); gain.connect(audioCtx.destination);
+            noise.start();
+        } catch(e) {}
+    }
+
+    const SFX = {
+        insert: () => { playTone(2000, 'sine', 0.1, 0.1); playTone(2500, 'sine', 0.1, 0.1, 0.05); },
+        start: () => { playTone(400, 'square', 0.1, 0.05); playTone(600, 'sawtooth', 0.15, 0.05, 0.05); playTone(800, 'sine', 0.2, 0.05, 0.1); },
+        stop: () => { playNoise(0.05, 0.2); playTone(100, 'square', 0.05, 0.2); },
+        replay: () => { playTone(1200, 'sine', 0.15, 0.1); playTone(1500, 'sine', 0.15, 0.1, 0.1); },
+        payout: () => { for(let i=0; i<5; i++) { setTimeout(() => { if(!audioCtx)return; playNoise(0.05, 0.1); playTone(2000 + Math.random()*500, 'square', 0.05, 0.05); }, i * 80); } },
+        gako: () => { playNoise(0.2, 0.8); playTone(50, 'sawtooth', 0.3, 0.5); playTone(1000, 'square', 0.1, 0.3); },
+        fanfare: () => { playTone(400, 'square', 0.1, 0.1); playTone(500, 'square', 0.1, 0.1, 0.1); playTone(600, 'square', 0.1, 0.1, 0.2); playTone(800, 'square', 0.4, 0.1, 0.3); }
+    };
+
+    function stopBGM() { bgmNodes.forEach(n => { try{n.stop();}catch(e){} }); bgmNodes = []; }
+    
+    // NEW BGM SYSTEM (2和音)
+    function playBGM(type) {
+        if(!audioCtx) return;
+        stopBGM();
+        let melody1 = [], melody2 = [];
+        let tempo = 0.12;
+        if (type === 'BIG') {
+            // サーカス風のアップテンポで愉快なメロディ
+            melody1 = [523, 659, 783, 1046, 783, 659, 523, 523, 659, 783, 1046, 783, 659, 523, 698, 880, 1046, 1396, 1046, 880, 698, 698, 880, 1046, 1396, 1046, 880, 698];
+            melody2 = [261, 329, 392, 523, 392, 329, 261, 261, 329, 392, 523, 392, 329, 261, 349, 440, 523, 698, 523, 440, 349, 349, 440, 523, 698, 523, 440, 349];
+            tempo = 0.11;
+        } else {
+            // リズミカルなマイメロディ調
+            melody1 = [440, 523, 659, 880, 659, 523, 440, 440, 494, 587, 783, 587, 494, 392, 349, 440, 523, 698, 523, 440, 349, 329, 415, 494, 659, 494, 415, 329];
+            melody2 = [220, 261, 329, 440, 329, 261, 220, 220, 246, 293, 392, 293, 246, 196, 174, 220, 261, 349, 261, 220, 174, 164, 207, 246, 329, 246, 207, 164];
+            tempo = 0.13;
+        }
+        const startTime = audioCtx.currentTime;
+        for(let l=0; l<60; l++) { // 約3分ループ
+            melody1.forEach((freq, i) => {
+                if(freq > 0) {
+                    try {
+                        const osc = audioCtx.createOscillator(); const gain = audioCtx.createGain();
+                        osc.type = 'square'; osc.frequency.value = freq;
+                        const t = startTime + (l * melody1.length * tempo) + (i * tempo);
+                        gain.gain.setValueAtTime(0.06, t); gain.gain.exponentialRampToValueAtTime(0.001, t + tempo - 0.02);
+                        osc.connect(gain); gain.connect(audioCtx.destination); osc.start(t); osc.stop(t + tempo);
+                        bgmNodes.push(osc);
+                        
+                        const osc2 = audioCtx.createOscillator(); const gain2 = audioCtx.createGain();
+                        osc2.type = 'triangle'; osc2.frequency.value = melody2[i];
+                        gain2.gain.setValueAtTime(0.08, t); gain2.gain.exponentialRampToValueAtTime(0.001, t + tempo - 0.02);
+                        osc2.connect(gain2); gain2.connect(audioCtx.destination); osc2.start(t); osc2.stop(t + tempo);
+                        bgmNodes.push(osc2);
+                    } catch(e) {}
+                }
+            });
+        }
+    }
+
+    document.getElementById('sound-start-btn').addEventListener('click', () => {
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AudioContext();
+        if(audioCtx.state === 'suspended') audioCtx.resume();
+        document.getElementById('start-overlay').style.display = 'none';
+        SFX.insert();
+    });
+
+    /* --- GAME LOGIC --- */
+    function triggerGogoLamp() {
+        const lamp = document.getElementById('gogo-lamp');
+        if (isAutoPlay) toggleAutoPlay();
+        if (lamp.classList.contains('gogo-active-std') || lamp.classList.contains('gogo-active-slow') || lamp.classList.contains('gogo-active-flash')) return;
+        
+        requestAnimationFrame(() => {
+            lamp.className = 'gogo-lamp-img'; 
+            const rnd = Math.random();
+            let pattern = 'STD';
+            if (rnd < 0.05) pattern = 'SILENT'; else if (rnd < 0.10) pattern = 'SLOW'; else if (rnd < 0.15) pattern = 'FLASH';
+            
+            if (pattern === 'STD') { lamp.classList.add('gogo-active-std'); SFX.gako(); }
+            else if (pattern === 'SILENT') { lamp.classList.add('gogo-active-std'); }
+            else if (pattern === 'SLOW') { lamp.classList.add('gogo-active-slow'); }
+            else if (pattern === 'FLASH') { lamp.classList.add('gogo-active-flash'); setTimeout(() => SFX.gako(), 200); }
+        });
+        document.getElementById('msg-text').textContent = "GOGO!";
+    }
+
+    const SYMBOL_H = 66.66; const NUM_SYMBOLS = 21; 
+    const ASSETS = {
+        seven: '/assets/casino/images/seven.png',
+        bar: '/assets/casino/images/bar.png',
+        clown: '/assets/casino/images/clown.png',
+        cherry: '/assets/casino/images/cherry.png',
+        grape: '/assets/casino/images/grape.png',
+        bell: '/assets/casino/images/bell.png',
+        replay: '/assets/casino/images/replay.png'
+    };
+    const SYMBOLS = [
+        { id: 0, type: 'img', src: ASSETS.seven }, { id: 1, type: 'img', src: ASSETS.bar },
+        { id: 2, type: 'img', src: ASSETS.grape }, { id: 3, type: 'img', src: ASSETS.bell },
+        { id: 4, type: 'img', src: ASSETS.cherry }, { id: 5, type: 'img', src: ASSETS.replay },
+        { id: 6, type: 'img', src: ASSETS.clown }
+    ];
+    
+    const stripData1 = [ 1, 2, 0, 2, 5, 2, 3, 2, 5, 2, 6, 2, 5, 2, 1, 2, 5, 2, 1, 4, 0 ]; 
+    const stripData2 = [ 0, 2, 5, 2, 2, 1, 2, 2, 5, 2, 2, 0, 2, 2, 3, 2, 2, 1, 2, 6, 2 ];
+    const stripData3 = [ 0, 2, 2, 1, 2, 5, 2, 2, 4, 2, 2, 0, 2, 2, 3, 2, 1, 5, 2, 6, 5 ];
+    const reelData = [stripData1, stripData2, stripData3];
+    
+    const LOTTERY = { BIG: 260, REG: 260, GRAPE: 8192, REPLAY: 8977, CHERRY: 1638 };
+
+    let currentFlag = null; let bonusStock = null; 
+    let credits = 1000; let bonusPayoutCount = 0; let bonusMaxPayout = 0;
+    let state = 'IDLE'; 
+    let spinning = [false, false, false]; let reelPos = [0, 0, 0]; let speed = [0, 0, 0]; let ledInterval;
+    let isReplayNext = false; 
+
+    let graphData = [0]; let coinDiff = 0;
+    function updateGraph(change) {
+        coinDiff += change; graphData.push(coinDiff);
+        if(graphData.length > 100) graphData.shift(); drawGraph();
+        const diffEl = document.getElementById('diff-val');
+        diffEl.textContent = (coinDiff >= 0 ? "+" : "") + coinDiff;
+        diffEl.style.color = coinDiff >= 0 ? "#00ff00" : "#ff3333";
+    }
+    function drawGraph() {
+        const svg = document.getElementById('slump-svg'); const w = svg.clientWidth; const h = svg.clientHeight;
+        const minVal = Math.min(...graphData, 0) - 50; const maxVal = Math.max(...graphData, 0) + 50; const range = maxVal - minVal;
+        let pathStr = "M 0 " + (h - ((graphData[0] - minVal) / range * h));
+        const step = w / (graphData.length - 1);
+        for(let i=1; i<graphData.length; i++) { const y = h - ((graphData[i] - minVal) / range * h); pathStr += " L " + (i * step) + " " + y; }
+        const zeroY = h - ((0 - minVal) / range * h);
+        svg.innerHTML = `<line x1="0" y1="${zeroY}" x2="${w}" y2="${zeroY}" class="graph-axis" /><path d="${pathStr}" class="graph-line" />`;
+    }
+
+    let isAutoPlay = false; let autoPlayTimer = null; let autoStopTimer = null;
+    function toggleAutoPlay() {
+        isAutoPlay = !isAutoPlay; const btn = document.getElementById('btn-auto');
+        if (isAutoPlay) { btn.classList.add('auto-on'); runAutoPlayStep(); } else { btn.classList.remove('auto-on'); clearTimeout(autoPlayTimer); clearTimeout(autoStopTimer); }
+    }
+    
+    function runAutoPlayStep() {
+        if (!isAutoPlay) return;
+        if (credits <= 0 && !isReplayNext && state !== 'BONUS_GAME') { toggleAutoPlay(); return; }
+        if (!spinning.some(Boolean)) {
+            if (state !== 'BONUS_GAME' && !isReplayNext && document.getElementById('btn-bet').disabled !== true) { document.getElementById('btn-bet').click(); }
+            setTimeout(() => { if(!isAutoPlay) return; document.getElementById('lever-container').click(); autoStopTimer = setTimeout(() => { if(!isAutoPlay) return; document.getElementById('stop-1').click(); setTimeout(() => { if(!isAutoPlay) return; document.getElementById('stop-2').click(); setTimeout(() => { if(!isAutoPlay) return; document.getElementById('stop-3').click(); }, 500); }, 500); }, 1000); }, 300);
+        }
+    }
+
+    let totalGames = 0; let currentGames = 0; let bigCount = 0; let regCount = 0;
+    function updateDataCounter() {
+        document.getElementById('dc-current').textContent = currentGames; document.getElementById('dc-total').textContent = totalGames;
+        document.getElementById('dc-prob-big').textContent = bigCount > 0 ? "1/" + Math.round(totalGames / bigCount) : "1/-";
+        document.getElementById('dc-prob-reg').textContent = regCount > 0 ? "1/" + Math.round(totalGames / regCount) : "1/-";
+        document.getElementById('dc-prob-total').textContent = (bigCount + regCount) > 0 ? "1/" + Math.round(totalGames / (bigCount + regCount)) : "1/-";
+    }
+
+    const strips = [document.getElementById('reel-1'), document.getElementById('reel-2'), document.getElementById('reel-3')];
+    reelData.forEach((data, idx) => {
+        const frag = document.createDocumentFragment(); const fullData = [...data, ...data, ...data]; 
+        fullData.forEach(id => { const el = document.createElement('div'); el.className = 'symbol'; const sym = SYMBOLS.find(s => s.id === id); const img = document.createElement('img'); img.src = sym.src; el.appendChild(img); frag.appendChild(el); });
+        strips[idx].appendChild(frag); reelPos[idx] = -(NUM_SYMBOLS * SYMBOL_H) + 66.66; strips[idx].style.transform = `translateY(${reelPos[idx]}px)`;
+    });
+
+    const ledL = document.getElementById('led-left'); const ledR = document.getElementById('led-right');
+    for(let i=0; i<10; i++) { let dot = document.createElement('div'); dot.className = 'led-dot'; ledL.appendChild(dot); let dot2 = document.createElement('div'); dot2.className = 'led-dot'; ledR.appendChild(dot2); }
+    function flashLEDs(isOn) { document.querySelectorAll('.led-dot').forEach(d => { if(isOn) { if(Math.random()>0.5) d.classList.add('led-on'); else d.classList.remove('led-on'); } else d.classList.remove('led-on'); }); }
+
+    function determineFlag() {
+        const rnd = Math.floor(Math.random() * 65536);
+        let smallRole = null;
+        if (rnd < LOTTERY.REPLAY) smallRole = 'REPLAY';
+        else if (rnd < LOTTERY.REPLAY + LOTTERY.GRAPE) smallRole = 'GRAPE';
+        else if (rnd < LOTTERY.REPLAY + LOTTERY.GRAPE + LOTTERY.CHERRY) smallRole = 'CHERRY';
+        
+        if (!bonusStock) {
+            const bonusRnd = Math.floor(Math.random() * 65536);
+            if (bonusRnd < LOTTERY.BIG) bonusStock = 'BIG';
+            else if (bonusRnd < LOTTERY.BIG + LOTTERY.REG) bonusStock = 'REG';
+        }
+        if (smallRole) return smallRole;
+        if (bonusStock) return bonusStock; 
+        return null;
+    }
+
+    // --- 完全版 引き込み制御システム ---
+    function checkTenpaiNew(reel2TryIdx, flag) {
+        let r0mid = Math.round((66.66 - reelPos[0]) / SYMBOL_H);
+        let r0 = [ reelData[0][Math.abs(r0mid-1+NUM_SYMBOLS) % NUM_SYMBOLS], reelData[0][Math.abs(r0mid) % NUM_SYMBOLS], reelData[0][Math.abs(r0mid+1) % NUM_SYMBOLS] ];
+        let r1 = [ reelData[1][Math.abs(reel2TryIdx-1+NUM_SYMBOLS) % NUM_SYMBOLS], reelData[1][Math.abs(reel2TryIdx) % NUM_SYMBOLS], reelData[1][Math.abs(reel2TryIdx+1) % NUM_SYMBOLS] ];
+        
+        const check = (s1, s2) => {
+            if (flag === 'BIG') return s1===0 && s2===0;
+            if (flag === 'REG') return (s1===0 && s2===0) || (s1===1 && s2===1);
+            if (flag === 'REPLAY') return s1===5 && s2===5;
+            if (flag === 'GRAPE') return s1===2 && s2===2;
+            return false;
+        };
+
+        if (check(r0[0], r1[0])) return true; // 上段
+        if (check(r0[1], r1[1])) return true; // 中段
+        if (check(r0[2], r1[2])) return true; // 下段
+        if (check(r0[0], r1[1])) return true; // 右下がり
+        if (check(r0[2], r1[1])) return true; // 右上がり
+        return false;
+    }
+
+    function checkWinLineNew(reel2TryIdx, flag) {
+        let r0mid = Math.round((66.66 - reelPos[0]) / SYMBOL_H);
+        let r1mid = Math.round((66.66 - reelPos[1]) / SYMBOL_H);
+        let r0 = [ reelData[0][Math.abs(r0mid-1+NUM_SYMBOLS) % NUM_SYMBOLS], reelData[0][Math.abs(r0mid) % NUM_SYMBOLS], reelData[0][Math.abs(r0mid+1) % NUM_SYMBOLS] ];
+        let r1 = [ reelData[1][Math.abs(r1mid-1+NUM_SYMBOLS) % NUM_SYMBOLS], reelData[1][Math.abs(r1mid) % NUM_SYMBOLS], reelData[1][Math.abs(r1mid+1) % NUM_SYMBOLS] ];
+        let r2 = [ reelData[2][Math.abs(reel2TryIdx-1+NUM_SYMBOLS) % NUM_SYMBOLS], reelData[2][Math.abs(reel2TryIdx) % NUM_SYMBOLS], reelData[2][Math.abs(reel2TryIdx+1) % NUM_SYMBOLS] ];
+
+        const check = (s1, s2, s3) => {
+            if (flag === 'EVADE') return (s1===s2 && s2===s3 && s1!==4 && s1!==6) || (s1===0 && s2===0 && s3===1);
+            if (flag === 'BIG') return s1===0 && s2===0 && s3===0;
+            if (flag === 'REG') return (s1===0 && s2===0 && s3===1) || (s1===1 && s2===1 && s3===1);
+            if (flag === 'REPLAY') return s1===5 && s2===5 && s3===5;
+            if (flag === 'GRAPE') return s1===2 && s2===2 && s3===2;
+            return false;
+        };
+
+        if (check(r0[0], r1[0], r2[0])) return true;
+        if (check(r0[1], r1[1], r2[1])) return true;
+        if (check(r0[2], r1[2], r2[2])) return true;
+        if (check(r0[0], r1[1], r2[2])) return true;
+        if (check(r0[2], r1[1], r2[0])) return true;
+        return false;
+    }
+
+    function getControlledStopIndex(reelIdx, currentStopIndex, flag) {
+        const strip = reelData[reelIdx];
+        for (let slip = 0; slip <= 4; slip++) {
+            let checkIdx = currentStopIndex + slip;
+            let midSym = strip[Math.abs(checkIdx) % NUM_SYMBOLS];
+            let topSym = strip[Math.abs(checkIdx-1+NUM_SYMBOLS) % NUM_SYMBOLS];
+            let botSym = strip[Math.abs(checkIdx+1) % NUM_SYMBOLS];
+            let visible = [topSym, midSym, botSym];
+            
+            if (flag === 'CHERRY' && reelIdx === 0) {
+                if (visible.includes(4)) return slip;
+                continue;
+            }
+
+            if (flag === 'BIG' || flag === 'REG' || flag === 'REPLAY' || flag === 'GRAPE') {
+                if (reelIdx === 0) {
+                    if (flag === 'BIG' && visible.includes(0)) return slip;
+                    if (flag === 'REG' && (visible.includes(0) || visible.includes(1))) return slip;
+                    if (flag === 'REPLAY' && visible.includes(5)) return slip;
+                    if (flag === 'GRAPE' && visible.includes(2)) return slip;
+                } else if (reelIdx === 1) {
+                    if (checkTenpaiNew(checkIdx, flag)) return slip;
+                } else if (reelIdx === 2) {
+                    if (checkWinLineNew(checkIdx, flag)) return slip;
+                }
+            } else { // MISS / EVADE
+                if (reelIdx === 2) {
+                    if (!checkWinLineNew(checkIdx, 'EVADE')) return slip;
+                } else if (reelIdx === 0) {
+                    if (!visible.includes(4)) return slip; 
+                } else {
+                    return slip;
+                }
+            }
+        }
+        return 0; // どれも満たせない場合は0コマ滑り
+    }
+
+    function addTapEvent(elementId, callback) {
+        const el = document.getElementById(elementId);
+        if(!el) return;
+        let tapped = false;
+        el.addEventListener('touchstart', (e) => { e.preventDefault(); if(el.disabled) return; tapped = true; el.classList.add('active-touch'); callback(e); }, {passive: false});
+        el.addEventListener('touchend', (e) => { el.classList.remove('active-touch'); setTimeout(() => { tapped = false; }, 300); });
+        el.addEventListener('click', (e) => { if(!tapped && !el.disabled) callback(e); });
+    }
+
+    addTapEvent('btn-bet', () => {
+        if(credits < 3 && state !== 'BONUS_GAME') return;
+        if (state === 'BONUS_GAME') {
+            document.getElementById('payout-val').textContent = "0"; document.getElementById('msg-text').textContent = "BONUS GAME"; currentFlag = 'BONUS_WIN'; 
+        } else {
+            if(credits < 3) { if(credits <= 0) forceGameOver(); else document.getElementById('msg-text').textContent = "NEED 3 COINS"; return; }
+            SFX.insert(); stopBGM(); document.querySelectorAll('.line-indicator').forEach(el => el.style.display = 'none');
+            document.getElementById('msg-text').style.color = "#ffaa00";
+            credits -= 3; document.getElementById('payout-val').textContent = "0"; document.getElementById('credit-val').textContent = credits; document.getElementById('msg-text').textContent = "PULL LEVER!";
+            currentFlag = determineFlag();
+            if ((currentFlag === 'BIG' || currentFlag === 'REG') && bonusStock) { if (Math.random() < 0.25) triggerGogoLamp(); }
+        }
+        document.getElementById('btn-bet').disabled = true;
+    });
+
+    addTapEvent('lever-container', () => {
+        if (isReplayNext) {
+            SFX.insert(); stopBGM(); document.querySelectorAll('.line-indicator').forEach(el => el.style.display = 'none');
+            document.getElementById('msg-text').style.color = "#ffaa00";
+            document.getElementById('payout-val').textContent = "0"; document.getElementById('msg-text').textContent = "REPLAY SPIN!";
+            currentFlag = determineFlag();
+            if ((currentFlag === 'BIG' || currentFlag === 'REG') && bonusStock) { if (Math.random() < 0.25) triggerGogoLamp(); }
+            isReplayNext = false; 
+        } else { if(document.getElementById('btn-bet').disabled !== true) return; }
+
+        if (state !== 'BONUS_GAME') { totalGames++; currentGames++; updateDataCounter(); }
+        document.getElementById('lever-container').classList.add('lever-active'); SFX.start();
+        setTimeout(() => document.getElementById('lever-container').classList.remove('lever-active'), 200);
+        document.getElementById('msg-text').textContent = "STOP REELS!";
+        for(let i=0; i<3; i++) {
+            spinning[i] = true; speed[i] = 32 + Math.random() * 5;
+            const btn = document.getElementById('stop-' + (i+1));
+            btn.disabled = false; btn.classList.add('active-btn');
+            strips[i].parentElement.classList.add('blur');
+        }
+        clearInterval(ledInterval); ledInterval = setInterval(() => flashLEDs(true), 100);
+        requestAnimationFrame(loop);
+    });
+
+    [1, 2, 3].forEach(idx => {
+        const arrayIdx = idx - 1;
+        addTapEvent('stop-' + idx, () => {
+            const btn = document.getElementById('stop-' + idx);
+            if(!spinning[arrayIdx]) return;
+            SFX.stop(); spinning[arrayIdx] = false; btn.disabled = true; btn.classList.remove('active-btn'); strips[arrayIdx].parentElement.classList.remove('blur');
+            const currentPx = reelPos[arrayIdx] - 66.66;
+            let stopIndex = Math.round(currentPx / SYMBOL_H);
+            
+            let bestOffset = getControlledStopIndex(arrayIdx, stopIndex, currentFlag);
+            // ボーナス消化中の制御
+            if (state === 'BONUS_GAME') { for(let s=0; s<=4; s++) { let sym = reelData[arrayIdx][Math.abs(stopIndex+s)%NUM_SYMBOLS]; if(sym===0 || sym===1 || sym===2) { bestOffset = s; break; } } }
+            
+            stopIndex += bestOffset;
+            const targetPos = (stopIndex * SYMBOL_H) + 66.66;
+            reelPos[arrayIdx] = targetPos; strips[arrayIdx].style.transform = `translateY(${targetPos}px)`;
+            if(!spinning.some(Boolean)) checkWin();
+        });
+    });
+
+    function loop() {
+        let active = false;
+        for(let i=0; i<3; i++) {
+            if(spinning[i]) {
+                active = true; reelPos[i] += speed[i];
+                if(reelPos[i] > 0) reelPos[i] -= (NUM_SYMBOLS * SYMBOL_H);
+                strips[i].style.transform = `translateY(${reelPos[i]}px)`;
+            }
+        }
+        if(active) requestAnimationFrame(loop);
+    }
+
+    function checkWin() {
+        clearInterval(ledInterval); flashLEDs(false);
+        let matrix = [[], [], []];
+        for (let r = 0; r < 3; r++) {
+            let centerIdxRaw = Math.round((66.66 - reelPos[r]) / SYMBOL_H);
+            let midIdx = Math.abs(centerIdxRaw) % NUM_SYMBOLS;
+            let topIdx = (midIdx - 1 + NUM_SYMBOLS) % NUM_SYMBOLS;
+            let botIdx = (midIdx + 1) % NUM_SYMBOLS;
+            matrix[r] = [reelData[r][topIdx], reelData[r][midIdx], reelData[r][botIdx]];
+        }
+        const lines = [ { id: 'line-top', coords: [[0,0], [1,0], [2,0]] }, { id: 'line-mid', coords: [[0,1], [1,1], [2,1]] }, { id: 'line-bot', coords: [[0,2], [1,2], [2,2]] }, { id: 'line-cross-1', coords: [[0,0], [1,1], [2,2]] }, { id: 'line-cross-2', coords: [[0,2], [1,1], [2,0]] } ];
+
+        let totalPay = 0; let winDetails = []; let isBonusWin = false; let bonusType = ""; let isReplay = false; let isReachEye = false;
+
+        lines.forEach(line => {
+            const s1 = matrix[line.coords[0][0]][line.coords[0][1]]; const s2 = matrix[line.coords[1][0]][line.coords[1][1]]; const s3 = matrix[line.coords[2][0]][line.coords[2][1]];
+            let pay = 0; let type = "";
+            if (state !== 'BONUS_GAME') {
+                if (line.id === 'line-mid' && s1 === 4) { pay = 2; type = "CENTER CHERRY"; if (!bonusStock) bonusStock = 'BIG'; triggerGogoLamp(); } 
+                else if (pay === 0) {
+                    if (s1===0 && s2===0 && s3===0) { pay=0; type="BIG"; }
+                    else if ((s1===1 && s2===1 && s3===1) || (s1===0 && s2===0 && s3===1)) { pay=0; type="REG"; }
+                    else if (s1===2 && s2===2 && s3===2) { pay=7; type="GRAPE"; }
+                    else if (s1===3 && s2===3 && s3===3) { pay=14; type="BELL"; }
+                    else if (s1===5 && s2===5 && s3===5) { pay=0; type="REPLAY"; isReplay=true; }
+                    else if (s1===4) { pay=2; type="CHERRY"; }
+                    else { const b1 = (s1===0 || s1===1); const b2 = (s2===0 || s2===1); const b3 = (s3===0 || s3===1); if (b1 && b2 && b3) isReachEye = true; }
+                }
+            } else { if (s1===2 || s1===4 || s1===0 || s1===1) pay = 14; }
+
+            if (pay > 0 || type === "REPLAY" || type === "BIG" || type === "REG") {
+                totalPay += pay; winDetails.push(type);
+                if ((type==="BIG" || type==="REG") && state !== 'BONUS_GAME') { isBonusWin = true; bonusType = type; }
+                document.getElementById(line.id).style.display = 'block';
+            }
+        });
+
+        if (state !== 'BONUS_GAME') {
+            if (isReachEye) { if (!bonusStock) bonusStock = 'BIG'; triggerGogoLamp(); } 
+            else if (bonusStock && totalPay === 0) { triggerGogoLamp(); }
+        }
+
+        if (state !== 'BONUS_GAME') { let netChange = isReplay ? 0 : -3 + totalPay; updateGraph(netChange); } else { updateGraph(totalPay); }
+
+        if (state === 'BONUS_GAME') {
+            bonusPayoutCount += totalPay; credits += totalPay;
+            document.getElementById('payout-val').textContent = totalPay; document.getElementById('credit-val').textContent = credits;
+            document.getElementById('msg-text').textContent = "BONUS! " + bonusPayoutCount + "/" + bonusMaxPayout; SFX.payout();
+            if (bonusPayoutCount >= bonusMaxPayout) {
+                state = 'IDLE'; stopBGM(); document.getElementById('msg-text').textContent = "BONUS END"; document.getElementById('gogo-lamp').className = 'gogo-lamp-img'; document.getElementById('btn-bet').disabled = false;
+            } else {
+                document.getElementById('btn-bet').disabled = false;
+                if (isAutoPlay) setTimeout(() => runAutoPlayStep(), 500); else document.getElementById('btn-bet').click();
+            }
+        } else {
+            if (isBonusWin) {
+                 currentGames = 0; if (bonusType === 'BIG') bigCount++; else regCount++; updateDataCounter();
+                 bonusStock = null; triggerGogoLamp(); SFX.fanfare(); state = 'BONUS_GAME'; 
+                 bonusPayoutCount = 0; bonusMaxPayout = (bonusType === 'BIG') ? 345 : 105; 
+                 
+                 // 超ド派手なボーナス告知ポップアップ
+                 const popup = document.getElementById('bonus-popup');
+                 popup.innerHTML = bonusType === 'BIG' ? "BIG<br>BONUS!!" : "REGULAR<br>BONUS!!";
+                 popup.style.color = bonusType === 'BIG' ? "#ff00de" : "#00ffcc";
+                 popup.style.textShadow = bonusType === 'BIG' ? "3px 3px 0 #fff, -3px -3px 0 #fff, 0 0 30px #ff00de, 0 0 50px #ff00de" : "3px 3px 0 #fff, -3px -3px 0 #fff, 0 0 30px #00ffcc, 0 0 50px #00ffcc";
+                 popup.style.transform = "translate(-50%, -50%) scale(1)"; popup.style.opacity = "1";
+                 setTimeout(() => { popup.style.transform = "translate(-50%, -50%) scale(0)"; popup.style.opacity = "0"; }, 3000);
+                 
+                 setTimeout(() => playBGM(bonusType), 1500);
+            }
+            if (totalPay > 0) {
+                credits += totalPay; document.getElementById('payout-val').textContent = totalPay; document.getElementById('credit-val').textContent = credits; document.getElementById('msg-text').textContent = winDetails[0] + " +" + totalPay; SFX.payout(); document.getElementById('btn-bet').disabled = false; 
+            } else if (isReplay) {
+                document.getElementById('msg-text').textContent = "REPLAY - PULL LEVER"; SFX.replay(); isReplayNext = true; document.getElementById('btn-bet').disabled = true; 
+            } else {
+                if (isReachEye) { document.getElementById('msg-text').textContent = "REACH EYE!!"; document.getElementById('msg-text').style.color = "#00ffff"; } 
+                else { document.getElementById('msg-text').textContent = "NO WIN"; }
+                document.getElementById('btn-bet').disabled = false; 
+            }
+            if (state !== 'BONUS_GAME' && !isReplay) state = 'IDLE';
+            if (isAutoPlay && state !== 'BONUS_GAME') setTimeout(runAutoPlayStep, 500);
+        }
+        if(credits <= 0) setTimeout(() => forceGameOver(), 1000);
+    }
+    
+    // --- RESULT & GAME OVER LOGIC ---
+    function showResultScreen(title, isGameOver) {
+        if (isAutoPlay) toggleAutoPlay();
+        document.getElementById('result-title').textContent = title;
+        document.getElementById('result-title').style.color = isGameOver ? "#cc0000" : "#0033cc";
+        document.getElementById('end-score').textContent = (coinDiff > 0 ? "+" : "") + coinDiff;
+        document.getElementById('end-score').style.color = coinDiff >= 0 ? "#00aa00" : "#cc0000";
+        document.getElementById('btn-continue').style.display = isGameOver ? 'none' : 'block';
+        document.getElementById('overlay').style.display = 'flex';
+    }
+
+    function forceGameOver() {
+        showResultScreen("GAME OVER", true);
+        window.parent.postMessage({ type: 'gameOver', score: coinDiff }, '*');
+    }
+
+    addTapEvent('btn-quit', () => { playTone(1200, 'sine', 0.1, 0.1); showResultScreen("RESULT", false); });
+    addTapEvent('btn-continue', () => { playTone(1000, 'sine', 0.1, 0.1); document.getElementById('overlay').style.display = 'none'; if (isAutoPlay) setTimeout(runAutoPlayStep, 500); });
+    addTapEvent('btn-title', () => {
+        playTone(800, 'sine', 0.1, 0.1);
+        if (document.getElementById('result-title').textContent === "RESULT") { window.parent.postMessage({ type: 'gameOver', score: coinDiff }, '*'); }
+        credits = 1000; coinDiff = 0; graphData = [0]; totalGames = 0; currentGames = 0; bigCount = 0; regCount = 0; state = 'IDLE'; bonusStock = null; isReplayNext = false;
+        document.getElementById('credit-val').textContent = credits; document.getElementById('payout-val').textContent = "0"; document.getElementById('msg-text').textContent = "INSERT COINS"; document.getElementById('msg-text').style.color = "#ffaa00"; document.getElementById('gogo-lamp').className = 'gogo-lamp-img'; document.querySelectorAll('.line-indicator').forEach(el => el.style.display = 'none'); document.getElementById('btn-bet').disabled = false;
+        updateDataCounter(); drawGraph(); updateGraph(0); stopBGM();
+        document.getElementById('overlay').style.display = 'none'; document.getElementById('start-overlay').style.display = 'flex';
+    });
+
+    function adjustUI() { 
+        const h = window.innerHeight; const exclusion = h >= 812 ? 98 : 74; 
+        document.documentElement.style.setProperty('--vh', `${h * 0.01}px`);
+        document.getElementById('data-counter').style.marginTop = exclusion + 'px'; 
+    }
+    window.addEventListener('resize', adjustUI); adjustUI();
+    updateDataCounter(); drawGraph();
+</script>
+</body>
+</html>

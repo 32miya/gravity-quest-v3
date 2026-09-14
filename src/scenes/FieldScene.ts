@@ -30,6 +30,7 @@ import type { Card } from '../data/casino';
 import { isSafeMapForWander, isWanderingNpc, randomWanderState, WANDER_CCW, WANDER_CW, WANDER_DIRS, WANDER_RADIUS } from '../data/npcWander';
 import type { WanderState } from '../data/npcWander';
 import { currentWorldPos, worldMapPos } from '../data/worldmap';
+import { openExternalCasino } from '../casino/externalCasino';
 import type { EquipmentSlots, FieldMapDef, ItemDef, PartyMember, SpellDef, TownNpc } from '../data/types';
 
 const TILE_PX = 32;
@@ -484,7 +485,39 @@ export class FieldScene extends Phaser.Scene {
       this.startBlackjackFlow();
       return;
     }
+    if (target.id === 'npc_casino_bunny') {
+      this.startCasinoFlow();
+      return;
+    }
     this.showMessage(target);
+  }
+
+  // ── カジノ(スロットゲーム) ────────────────────────────────────
+  // 旧版のeventCasino()を移植したもの。旧版は外部UGCプラットフォームから
+  // 実行時にゲームを取得してiframe埋め込みしていたが、v3では実際に配信
+  // されていたゲーム本体をローカル資産化して同梱している
+  // (詳細はsrc/casino/externalCasino.ts参照)。
+  private startCasinoFlow(): void {
+    this.showPlainMessage(['ようこそ 夢と欲望の カジノへ！\nあそんで いかれますか？'], () => {
+      this.openListMenu(['はい', 'いいえ'], (idx) => {
+        if (idx !== 0) {
+          this.showPlainMessage(['またの おこしを おまちしております！']);
+          return;
+        }
+        const state = GameState.instance;
+        AudioManager.stopBgm();
+        openExternalCasino(
+          state.gold,
+          (gold) => {
+            state.gold = gold;
+          },
+          (finalGold) => {
+            state.gold = finalGold;
+            AudioManager.playBgm(this, AudioManager.bgmKeyForMap(this.map.id));
+          }
+        );
+      });
+    });
   }
 
   // ── 宝箱 ──────────────────────────────────────────────────────
