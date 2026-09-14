@@ -12,12 +12,34 @@ import { handleBossVictorySQ } from '../data/substories';
 import { decideAutoAction, STRATEGY_NAMES, STRATEGY_ORDER } from '../battle/autoBattle';
 import type { AutoStrategy } from '../battle/autoBattle';
 import { AudioManager, spellCastSeKey } from '../audio/AudioManager';
+import { resolveBattleBgKey } from '../data/battleBackgrounds';
+import { isMonsterTargetedSpell, playSpellEffect } from '../battle/spellEffects';
 import type { MonsterDef, PartyMember, SpellDef } from '../data/types';
 
 interface MenuOption {
   label: string;
   disabled?: boolean;
   action: () => void;
+}
+
+// 旧版のexecuteBattle()内、複数体の敵が同時に出現するランダムエンカウント
+// (index.html 16298〜16352行、maxEnemies/letter付き同名個体等)を移植した
+// 敵1体分の状態。ボス/ストーリー戦は常にthis.enemies.length===1で扱われる。
+interface EnemyInstance {
+  def: MonsterDef;
+  hp: number;
+  displayName: string;
+  dead: boolean;
+  sprite: Phaser.GameObjects.Sprite;
+  nameText: Phaser.GameObjects.Text;
+  hpText: Phaser.GameObjects.Text;
+  tmpAtk: number;
+  tmpAtkTurns: number;
+  tmpDef: number;
+  tmpDefTurns: number;
+  poisoned: boolean;
+  tmpSleep: number;
+  tmpBlind: number;
 }
 
 // 旧版のexecuteBattle()は数千行規模のバトル処理と描画が1関数に混在していたが、
@@ -29,11 +51,10 @@ interface MenuOption {
 // 4コマンドで各生存メンバーが行動する。ダメージ計算は旧版のgetAtk()/getDef()
 // (装備補正込み)をsrc/battle/stats.tsに移植して使用している。
 export class BattleScene extends Phaser.Scene {
-  private monster!: MonsterDef;
-  private monsterHp = 0;
-  private monsterSprite!: Phaser.GameObjects.Sprite;
+  private enemies: EnemyInstance[] = [];
+  private totalExp = 0;
+  private totalGold = 0;
   private logText!: Phaser.GameObjects.Text;
-  private hpText!: Phaser.GameObjects.Text;
   private partyStatusText!: Phaser.GameObjects.Text;
   private menuTexts: Phaser.GameObjects.Text[] = [];
   private menuOptions: MenuOption[] = [];
@@ -43,6 +64,8 @@ export class BattleScene extends Phaser.Scene {
 
   private turnOrder: PartyMember[] = [];
   private turnIndex = 0;
+  private enemyTurnOrder: EnemyInstance[] = [];
+  private enemyTurnIndex = 0;
 
   constructor() {
     super('Battle');
@@ -57,27 +80,13 @@ export class BattleScene extends Phaser.Scene {
   private rewardSpellName?: string;
   private rewardSpellJob?: string;
 
-  // スカラ/バイキルト(味方バフ)はPartyMember.tmpAtk/tmpDefに直接持たせるが、
-  // ルカニ/マヌーサ(敵デバフ)は1戦闘につきモンスターが1体しかいないため、
-  // このシーン側にスカラー値として保持する(旧版のtmpAtk/tmpDefと同じ符号判定)。
-  private monsterTmpAtk = 0;
-  private monsterTmpAtkTurns = 0;
-  private monsterTmpDef = 0;
-  private monsterTmpDefTurns = 0;
-
-  // 状態異常(旧版のisPoisoned/tmpSleep/tmpBlindをモンスター側にも移植したもの)。
-  // モンスターは1戦闘につき1体しかいないため、PartyMemberのようなオブジェクト
-  // フィールドではなくシーン側のスカラー値として保持する。
-  private monsterPoisoned = false;
-  private monsterTmpSleep = 0;
-  private monsterTmpBlind = 0;
-
   // 「ぜんりょく」コマンド(旧版は全職業共通、1戦闘につき1回だけ使える)。
   // 最大HPの15%を消費し、通常の2倍のダメージを与える。
   private zenryokuUsed = new Set<PartyMember>();
 
   init(data: {
-    monsterId: string;
+    monsterId?: string;
+    monsterIds?: string[];
     defeatKey?: string;
     onVictoryFlag?: string;
     rewardItemId?: string;
@@ -85,21 +94,43 @@ export class BattleScene extends Phaser.Scene {
     rewardSpellJob?: string;
   }): void {
     const heroLevel = (GameState.instance.party.find((m) => m.hp > 0) ?? GameState.instance.party[0])?.level ?? 1;
+    const ids = data.monsterIds && data.monsterIds.length > 0 ? data.monsterIds : [data.monsterId ?? 'slime'];
     // BOSSES/MONSTERS由来のオブジェクトは共有レジストリへの参照のため、そのまま
     // 使うとルカニ等のデバフでtraits以外のフィールドを書き換えた際に汚染してしまう。
     // 戦闘ごとに浅いコピーを作って独立させる。
-    const found =
-      resolveDynamicBoss(data.monsterId, heroLevel) ??
-      BOSSES[data.monsterId] ??
-      SUBQUEST_MONSTERS[data.monsterId] ??
-      MONSTERS[data.monsterId] ??
-      MONSTERS.slime;
-    this.monster = { ...found };
-    this.monsterHp = this.monster.maxHp;
+    const resolve = (id: string): MonsterDef =>
+      resolveDynamicBoss(id, heroLevel) ?? BOSSES[id] ?? SUBQUEST_MONSTERS[id] ?? MONSTERS[id] ?? MONSTERS.slime;
+
+    // 旧版と同じく、同じ種類が複数出た場合はスライムA/スライムBのように
+    // 英字を付けて区別する(index.html 16313/16350/16353行付近)。
+    const counts: Record<string, number> = {};
+    const occurrence: number[] = ids.map((id) => (counts[id] = (counts[id] ?? 0) + 1));
+    this.enemies = ids.map((id, i) => {
+      const def = { ...resolve(id) };
+      const displayName = counts[id] > 1 ? `${def.name}${String.fromCharCode(64 + occurrence[i])}` : def.name;
+      return {
+        def,
+        hp: def.maxHp,
+        displayName,
+        dead: false,
+        sprite: null as unknown as Phaser.GameObjects.Sprite,
+        nameText: null as unknown as Phaser.GameObjects.Text,
+        hpText: null as unknown as Phaser.GameObjects.Text,
+        tmpAtk: 0,
+        tmpAtkTurns: 0,
+        tmpDef: 0,
+        tmpDefTurns: 0,
+        poisoned: false,
+        tmpSleep: 0,
+        tmpBlind: 0,
+      };
+    });
+    this.totalExp = 0;
+    this.totalGold = 0;
     this.defeatKey = data.defeatKey;
     // ボスは旧版の_GQ_FLAGSと同じ実際のフラグ名を撃破時に立てる(サブクエストの
     // 個別フラグ/報酬が指定されていればそちらを優先する)。
-    this.onVictoryFlag = data.onVictoryFlag ?? BOSS_DEFEAT_FLAG[data.monsterId];
+    this.onVictoryFlag = data.onVictoryFlag ?? BOSS_DEFEAT_FLAG[data.monsterId ?? ''];
     this.rewardItemId = data.rewardItemId;
     this.rewardSpellName = data.rewardSpellName;
     this.rewardSpellJob = data.rewardSpellJob;
@@ -107,14 +138,9 @@ export class BattleScene extends Phaser.Scene {
     this.cursorIndex = 0;
     this.turnIndex = 0;
     this.turnOrder = [];
+    this.enemyTurnOrder = [];
+    this.enemyTurnIndex = 0;
     this.autoStrategy = null;
-    this.monsterTmpAtk = 0;
-    this.monsterTmpAtkTurns = 0;
-    this.monsterTmpDef = 0;
-    this.monsterTmpDefTurns = 0;
-    this.monsterPoisoned = false;
-    this.monsterTmpSleep = 0;
-    this.monsterTmpBlind = 0;
     this.zenryokuUsed = new Set();
     // 前回の戦闘で残っていたバフ/デバフを持ち越さない(旧版の戦闘終了時リセットに相当)。
     GameState.instance.party.forEach((m) => {
@@ -125,29 +151,51 @@ export class BattleScene extends Phaser.Scene {
     });
   }
 
+  private get primary(): EnemyInstance {
+    return this.enemies[0];
+  }
+
+  private aliveEnemies(): EnemyInstance[] {
+    return this.enemies.filter((e) => !e.dead);
+  }
+
   create(): void {
     const { width, height } = this.scale;
-    this.add.rectangle(width / 2, height / 2, width, height, 0x1a1a2e);
+    // 旧版のexecuteBattle()と同じく、現在地のマップ/地形に応じた実背景を敷く
+    // (src/data/battleBackgrounds.ts参照)。
+    const bgKey = resolveBattleBgKey(this.primary.def, !!this.defeatKey);
+    const bg = this.add.image(width / 2, height / 2, `battle_bg_${bgKey}`);
+    bg.setDisplaySize(width, height);
+    this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.18);
 
-    this.monsterSprite = this.add.sprite(width / 2, height * 0.28, this.monster.id);
-    this.monsterSprite.setScale((width * 0.38) / this.monsterSprite.width);
-    const spriteHalfH = this.monsterSprite.displayHeight / 2;
-    this.add.text(width / 2, height * 0.28 - spriteHalfH - 14, this.monster.name, {
-      fontSize: '16px',
-      color: '#ffffff',
-    }).setOrigin(0.5);
+    // 敵の配置(旧版のupdateEnemiesDisplay()、cnt<=3の単列フレックス相当を簡略移植)。
+    const n = this.enemies.length;
+    const baseScale = width * (n === 1 ? 0.38 : n === 2 ? 0.3 : n === 3 ? 0.24 : 0.2);
+    const y = height * 0.28;
+    this.enemies.forEach((enemy, i) => {
+      const x = (width / (n + 1)) * (i + 1);
+      const sprite = this.add.sprite(x, y, enemy.def.id);
+      sprite.setScale(baseScale / sprite.width);
+      const halfH = sprite.displayHeight / 2;
+      enemy.sprite = sprite;
+      enemy.nameText = this.add
+        .text(x, y - halfH - 14, enemy.displayName, { fontSize: n > 2 ? '12px' : '14px', color: '#ffffff' })
+        .setOrigin(0.5);
+      enemy.hpText = this.add
+        .text(x, y + halfH + 12, '', { fontSize: '11px', color: '#ffffff' })
+        .setOrigin(0.5);
+    });
 
-    this.hpText = this.add.text(width / 2, height * 0.28 + spriteHalfH + 14, '', {
-      fontSize: '13px',
-      color: '#ffffff',
-    }).setOrigin(0.5);
-
+    // 旧版の#party-status.battle-size/#msg-window.battle-msg(実背景の上でも
+    // 文字が読めるよう半透明の黒背景パネルを敷いていた)を移植したもの。
+    this.add.rectangle(width / 2, height * 0.48 + 34, width - 16, 78, 0x000000, 0.55);
     this.partyStatusText = this.add.text(16, height * 0.48, '', {
       fontSize: '12px',
       color: '#ffffff',
       lineSpacing: 3,
     });
 
+    this.add.rectangle(width / 2, height * 0.66 + 34, width - 16, 78, 0x000000, 0.72);
     this.logText = this.add.text(16, height * 0.66, '', {
       fontSize: '13px',
       color: '#ffffff',
@@ -176,23 +224,28 @@ export class BattleScene extends Phaser.Scene {
 
     // 旧版はid/名前に「_final」等を含む最終決戦ボスのみ専用BGM(bgm_battle_final)を
     // 鳴らす(index.html該当のfixedEnemies判定コードで確認済み)。
-    const isFinalBoss = this.monster.id === 'boss_maou_final' || this.monster.id === 'boss_gura_final';
+    const isFinalBoss = this.primary.def.id === 'boss_maou_final' || this.primary.def.id === 'boss_gura_final';
     AudioManager.playBgm(this, isFinalBoss ? 'battle_final' : this.defeatKey ? 'battle_boss' : 'battle_normal');
 
     this.updateHpDisplay();
     this.updatePartyStatus();
-    this.log(`${this.monster.name}が あらわれた！`);
+    // 複数体出現時は旧版のenemies.map(e=>e.displayName).join(' と\n')書式で列挙する。
+    this.log(
+      n === 1
+        ? `${this.primary.displayName}が あらわれた！`
+        : `${this.enemies.map((e) => e.displayName).join(' と\n')} が\nあらわれた！`
+    );
 
     if (this.defeatKey || isFinalBoss) {
       // ボス戦のみ、旧版のplayBossEntranceEffect()(画面暗転→ボス名フラッシュ)を再現する。
-      this.playBossEntranceEffect(this.monster.id === 'boss_maou' || isFinalBoss, () => this.startRound());
+      this.playBossEntranceEffect(this.primary.def.id === 'boss_maou' || isFinalBoss, () => this.startRound());
     } else {
       this.time.delayedCall(700, () => this.startRound());
     }
   }
 
   // 旧版のplayBossEntranceEffect()を移植したもの。画面を暗転させ、ボス名を
-  // フラッシュ表示してから通常の戦闘進行に戻る。
+  // フラッシュ表示してから通常の戦闘進行に戻る。ボス戦は常に単体なのでprimaryを使う。
   private playBossEntranceEffect(isFinal: boolean, onComplete: () => void): void {
     const { width, height } = this.scale;
     const overlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0).setDepth(100);
@@ -201,7 +254,7 @@ export class BattleScene extends Phaser.Scene {
       AudioManager.playSe(this, 'level_up');
       const color = isFinal ? '#ff4444' : '#ff8800';
       const nameText = this.add
-        .text(width / 2, height / 2 - 10, this.monster.name, { fontSize: '22px', color, fontStyle: 'bold' })
+        .text(width / 2, height / 2 - 10, this.primary.def.name, { fontSize: '22px', color, fontStyle: 'bold' })
         .setOrigin(0.5)
         .setAlpha(0)
         .setDepth(101);
@@ -277,38 +330,37 @@ export class BattleScene extends Phaser.Scene {
         statusEvent = true;
       }
     });
-    if (this.monsterTmpAtkTurns > 0) {
-      this.monsterTmpAtkTurns--;
-      if (this.monsterTmpAtkTurns <= 0) this.monsterTmpAtk = 0;
-    }
-    if (this.monsterTmpDefTurns > 0) {
-      this.monsterTmpDefTurns--;
-      if (this.monsterTmpDefTurns <= 0) this.monsterTmpDef = 0;
-    }
-    if (this.monsterTmpSleep > 0) this.monsterTmpSleep--;
-    if (this.monsterTmpBlind > 0) this.monsterTmpBlind--;
-    if (this.monster.maxHp > 1 && this.monsterPoisoned && this.monsterHp > 1) {
-      const dmg = Math.max(1, Math.floor(this.monster.maxHp * 0.05));
-      this.monsterHp = Math.max(1, this.monsterHp - dmg);
-      this.updateHpDisplay();
-      AudioManager.playSe(this, 'poison');
-      this.log(`${this.monster.name}は どくの ダメージを うけた！`);
-      statusEvent = true;
-    }
+    this.aliveEnemies().forEach((enemy) => {
+      if (enemy.tmpAtkTurns > 0) {
+        enemy.tmpAtkTurns--;
+        if (enemy.tmpAtkTurns <= 0) enemy.tmpAtk = 0;
+      }
+      if (enemy.tmpDefTurns > 0) {
+        enemy.tmpDefTurns--;
+        if (enemy.tmpDefTurns <= 0) enemy.tmpDef = 0;
+      }
+      if (enemy.tmpSleep > 0) enemy.tmpSleep--;
+      if (enemy.tmpBlind > 0) enemy.tmpBlind--;
+      if (enemy.def.maxHp > 1 && enemy.poisoned && enemy.hp > 1) {
+        const dmg = Math.max(1, Math.floor(enemy.def.maxHp * 0.05));
+        enemy.hp = Math.max(1, enemy.hp - dmg);
+        AudioManager.playSe(this, 'poison');
+        this.log(`${enemy.displayName}は どくの ダメージを うけた！`);
+        statusEvent = true;
+      }
+    });
+    this.updateHpDisplay();
     this.updatePartyStatus();
     return statusEvent;
   }
 
-  private get monsterAtkMod(): number {
-    return this.monsterTmpAtk > 0 ? 1.5 : this.monsterTmpAtk < 0 ? 0.5 : 1;
-  }
-
-  private get monsterDefMod(): number {
-    return this.monsterTmpDef > 0 ? 1.5 : this.monsterTmpDef < 0 ? 0.5 : 1;
-  }
-
   private promptNextActor(): void {
-    if (this.monsterHp <= 0) return;
+    // 毒ダメージ(decrementBuffTurns)だけで敵が全滅した場合もここで勝利処理へ渡す
+    // (単にreturnすると行動選択もメッセージも出ないまま戦闘が止まってしまう)。
+    if (this.aliveEnemies().length === 0) {
+      this.onVictory();
+      return;
+    }
     if (this.turnIndex >= this.turnOrder.length) {
       this.monsterTurn();
       return;
@@ -345,12 +397,24 @@ export class BattleScene extends Phaser.Scene {
   }
 
   // ── メニュー表示(共通) ──────────────────────────────────────────
+  private menuBackground?: Phaser.GameObjects.Rectangle;
+
   private setMenu(options: MenuOption[]): void {
     this.menuOptions = options;
     this.cursorIndex = 0;
     this.menuTexts.forEach((t) => t.destroy());
-    const { height } = this.scale;
+    this.menuBackground?.destroy();
+    const { width, height } = this.scale;
     const baseY = height - 20 - options.length * 20;
+    // 旧版の#cmd-window.battle-cmd(background: rgba(0,0,0,0.85))を移植。
+    this.menuBackground = this.add.rectangle(
+      width / 2,
+      baseY + (options.length * 20) / 2 - 4,
+      width - 16,
+      options.length * 20 + 12,
+      0x000000,
+      0.85
+    );
     this.menuTexts = options.map((opt, i) =>
       this.add.text(24, baseY + i * 20, '', { fontSize: '14px', color: opt.disabled ? '#777777' : '#ffffff' })
     );
@@ -386,6 +450,29 @@ export class BattleScene extends Phaser.Scene {
     this.menuTexts.forEach((t) => t.destroy());
     this.menuTexts = [];
     this.menuOptions = [];
+    this.menuBackground?.destroy();
+    this.menuBackground = undefined;
+  }
+
+  // 複数体が生存している場合のみ、旧版の「どの敵を狙う？」相当の対象選択を挟む。
+  // 単体の場合は選ぶまでもないので即座にその1体へ渡す。「さくせん」(オート戦闘)
+  // 中は手動選択を挟めないため、残りHPが最も低い敵を狙う(早く倒す簡易AI方針)。
+  private chooseTarget(onChosen: (enemy: EnemyInstance) => void): void {
+    const alive = this.aliveEnemies();
+    if (alive.length <= 1 || this.autoStrategy) {
+      const target = this.autoStrategy ? alive.reduce((best, e) => (e.hp < best.hp ? e : best), alive[0]) : alive[0];
+      onChosen(target);
+      return;
+    }
+    this.setMenu(
+      alive.map((enemy) => ({
+        label: enemy.displayName,
+        action: () => {
+          this.clearMenu();
+          onChosen(enemy);
+        },
+      }))
+    );
   }
 
   // ── メインコマンド ──────────────────────────────────────────────
@@ -404,22 +491,26 @@ export class BattleScene extends Phaser.Scene {
   // 最大HPの15%を消費し、通常攻撃の2倍のダメージを単体に与える。
   private commandZenryoku(actor: PartyMember): void {
     if (this.zenryokuUsed.has(actor)) return;
-    this.zenryokuUsed.add(actor);
     this.clearMenu();
-    this.busy = true;
-    const cost = Math.floor(actor.maxHp * 0.15);
-    actor.hp = Math.max(0, actor.hp - cost);
-    const result = calculatePlayerAttack(actor, this.monster, this.monsterDefMod);
-    const damage = result.isMetalBody ? result.value : result.value * 2;
-    this.monsterHp -= damage;
-    this.updateHpDisplay();
-    this.updatePartyStatus();
-    let msg = `${actor.name}は ぜんりょくで 攻撃した！\nHPを ${cost} 消費した！\n${this.monster.name}に ${damage}の ダメージ！`;
-    if (result.isCritical) msg += `\n会心の 一撃！！`;
-    this.log(msg);
-    this.punchMonster();
-    if (result.isCritical) this.playCriticalEffect();
-    this.time.delayedCall(900, () => this.afterActorTurn());
+    this.chooseTarget((enemy) => {
+      this.zenryokuUsed.add(actor);
+      this.busy = true;
+      const cost = Math.floor(actor.maxHp * 0.15);
+      actor.hp = Math.max(0, actor.hp - cost);
+      const defMod = enemy.tmpDef > 0 ? 1.5 : enemy.tmpDef < 0 ? 0.5 : 1;
+      const result = calculatePlayerAttack(actor, enemy.def, defMod);
+      const damage = result.isMetalBody ? result.value : result.value * 2;
+      enemy.hp -= damage;
+      this.updateHpDisplay();
+      this.updatePartyStatus();
+      let msg = `${actor.name}は ぜんりょくで 攻撃した！\nHPを ${cost} 消費した！\n${enemy.displayName}に ${damage}の ダメージ！`;
+      if (result.isCritical) msg += `\n会心の 一撃！！`;
+      if (enemy.hp <= 0) msg += this.finishEnemy(enemy);
+      this.log(msg);
+      this.punchEnemy(enemy);
+      if (result.isCritical) this.playCriticalEffect();
+      this.time.delayedCall(900, () => this.afterActorTurn());
+    });
   }
 
   // 旧版の「さくせん」コマンド(4つの戦略から選ぶとその後は全員がオートで戦う)を移植。
@@ -473,48 +564,69 @@ export class BattleScene extends Phaser.Scene {
   }
 
   // ── 行動実行 ──────────────────────────────────────────────────
+  // 敵の撃破処理。倒した瞬間にグラフィックを消し(レベルアップ等のメッセージが
+  // 流れている間も表示され続けるとの不具合報告への対応)、報酬を積算する。
+  // 単体戦では従来通りonVictory()側でまとめて「を たおした！」を表示するため、
+  // ここでは複数戦の場合のみ、その場で表示する追加テキストを返す。
+  private finishEnemy(enemy: EnemyInstance): string {
+    if (enemy.dead) return '';
+    enemy.dead = true;
+    this.tweens.add({ targets: enemy.sprite, alpha: 0, scale: enemy.sprite.scale * 0.7, duration: 260 });
+    enemy.nameText.setVisible(false);
+    enemy.hpText.setVisible(false);
+    this.totalExp += enemy.def.exp;
+    this.totalGold += enemy.def.gold;
+    return this.enemies.length > 1 ? `\n${enemy.displayName}を たおした！` : '';
+  }
+
   // 状態異常を与える特殊武器(旧版index.html 16738/16740行付近)。
   // どくがのナイフ/毒牙の短剣は命中時30%で毒を、風魔の短剣は25%で
   // 「麻痺」(実装上はtmpSleepと同一)を与える。
-  private applyWeaponStatusProc(actor: PartyMember): string | null {
+  private applyWeaponStatusProc(actor: PartyMember, enemy: EnemyInstance): string | null {
     const weaponId = actor.equipment.weapon;
-    if ((weaponId === 'w16' || weaponId === 'w_dagger_03') && !this.monsterPoisoned && Math.random() < 0.3) {
-      this.monsterPoisoned = true;
-      return `${this.monster.name}は どくを うえつけられた！`;
+    if ((weaponId === 'w16' || weaponId === 'w_dagger_03') && !enemy.poisoned && Math.random() < 0.3) {
+      enemy.poisoned = true;
+      return `${enemy.displayName}は どくを うえつけられた！`;
     }
     if (weaponId === 'w_dagger_01' && Math.random() < 0.25) {
-      this.monsterTmpSleep = (this.monsterTmpSleep || 0) + 2;
-      return `${this.monster.name}は しびれて うごけなくなった！`;
+      enemy.tmpSleep = (enemy.tmpSleep || 0) + 2;
+      return `${enemy.displayName}は しびれて うごけなくなった！`;
     }
     return null;
   }
 
   private commandAttack(actor: PartyMember): void {
     this.clearMenu();
-    this.busy = true;
     // パニック/幻惑(tmpBlind)状態だと5割の確率で攻撃が外れる
-    // (旧版index.html 16682行付近をそのまま移植)。
+    // (旧版index.html 16682行付近をそのまま移植)。対象選択より前に判定する。
     if (actor.tmpBlind && actor.tmpBlind > 0 && Math.random() < 0.5) {
+      this.busy = true;
       this.log(`${actor.name}の こうげき！\nしかし まぼろしに つつまれて こうげきが あたらない！`);
       this.time.delayedCall(800, () => this.afterActorTurn());
       return;
     }
-    const result = calculatePlayerAttack(actor, this.monster, this.monsterDefMod);
-    this.monsterHp -= result.value;
-    this.updateHpDisplay();
-    let msg = `${actor.name}の こうげき！\n${this.monster.name}に ${result.value}の ダメージ！`;
-    if (result.isMetalBody) msg = `${actor.name}の こうげき！\n${this.monster.name}に ${result.value}の ダメージ！\n手ごたえが なかった……`;
-    else if (result.isCritical) msg += `\n会心の 一撃！！`;
-    else if (result.elemResult === 'weak') msg += `\n弱点を ついた！`;
-    else if (result.elemResult === 'resist') msg += `\n手ごたえが うすい……`;
-    if (this.monsterHp > 0) {
-      const procMsg = this.applyWeaponStatusProc(actor);
-      if (procMsg) msg += `\n${procMsg}`;
-    }
-    this.log(msg);
-    this.punchMonster();
-    if (result.isCritical) this.playCriticalEffect();
-    this.time.delayedCall(800, () => this.afterActorTurn());
+    this.chooseTarget((enemy) => {
+      this.busy = true;
+      const defMod = enemy.tmpDef > 0 ? 1.5 : enemy.tmpDef < 0 ? 0.5 : 1;
+      const result = calculatePlayerAttack(actor, enemy.def, defMod);
+      enemy.hp -= result.value;
+      this.updateHpDisplay();
+      let msg = `${actor.name}の こうげき！\n${enemy.displayName}に ${result.value}の ダメージ！`;
+      if (result.isMetalBody) msg = `${actor.name}の こうげき！\n${enemy.displayName}に ${result.value}の ダメージ！\n手ごたえが なかった……`;
+      else if (result.isCritical) msg += `\n会心の 一撃！！`;
+      else if (result.elemResult === 'weak') msg += `\n弱点を ついた！`;
+      else if (result.elemResult === 'resist') msg += `\n手ごたえが うすい……`;
+      if (enemy.hp > 0) {
+        const procMsg = this.applyWeaponStatusProc(actor, enemy);
+        if (procMsg) msg += `\n${procMsg}`;
+      } else {
+        msg += this.finishEnemy(enemy);
+      }
+      this.log(msg);
+      this.punchEnemy(enemy);
+      if (result.isCritical) this.playCriticalEffect();
+      this.time.delayedCall(800, () => this.afterActorTurn());
+    });
   }
 
   // 呪文の属性/種別/強さに応じたSEを選ぶ(旧版index.html 2632〜2645行を
@@ -527,31 +639,65 @@ export class BattleScene extends Phaser.Scene {
   private castSpell(actor: PartyMember, spellId: string): void {
     const spell = SPELLS[spellId];
     this.clearMenu();
-    this.busy = true;
     // 封印(tmpSilence)状態では呪文を唱えられない(旧版index.html 17509行付近)。
     if (actor.tmpSilence && actor.tmpSilence > 0) {
+      this.busy = true;
       this.log(`${actor.name}は じゅもんを ふうじられている！`);
       this.time.delayedCall(800, () => this.afterActorTurn());
       return;
     }
+    // 単体を狙う攻撃呪文/ルカン(敵単体デバフ)のみ対象選択を挟む。
+    // 敵全体(target:'enemies')・味方対象呪文は選択不要。
+    const needsTarget = (spell.type === 'attack' && spell.target === 'enemy') || spell.id === 'rukan';
+    if (needsTarget) {
+      this.chooseTarget((enemy) => this.executeCastSpell(actor, spell, enemy));
+    } else {
+      this.executeCastSpell(actor, spell, undefined);
+    }
+  }
+
+  private executeCastSpell(actor: PartyMember, spell: SpellDef, singleTarget: EnemyInstance | undefined): void {
+    this.busy = true;
     actor.mp -= spell.mp;
     this.playSpellCastSe(spell);
+    // 属性別の視覚エフェクト(旧版のplaySpellEffect()、src/battle/spellEffects.ts参照)。
+    // 攻撃/敵デバフは敵の位置(複数対象時は中心)、回復/味方バフはパーティステータス欄付近。
+    const { width, height } = this.scale;
+    if (isMonsterTargetedSpell(spell)) {
+      const targets = singleTarget ? [singleTarget] : this.aliveEnemies();
+      const cx = targets.reduce((s, e) => s + e.sprite.x, 0) / Math.max(1, targets.length);
+      const cy = targets.reduce((s, e) => s + e.sprite.y, 0) / Math.max(1, targets.length);
+      playSpellEffect(this, spell, cx, cy);
+    } else {
+      playSpellEffect(this, spell, width * 0.28, height * 0.48 + 20);
+    }
 
     if (spell.type === 'attack') {
-      const result = calculateSpellDamage(spell.value, spell.element, this.monster);
-      if (result.immune) {
-        this.log(`${actor.name}は ${spell.name}を となえた！\n${this.monster.name}には まほうが ぜんぜん きかない！`);
-      } else {
-        this.monsterHp -= result.value;
-        this.updateHpDisplay();
-        let msg = `${actor.name}は ${spell.name}を となえた！\n${this.monster.name}に ${result.value}の ダメージ！`;
-        if (result.elemResult === 'weak') msg += `\nこうかは ばつぐんだ！`;
-        else if (result.elemResult === 'resist') msg += `\n手ごたえが うすい……`;
-        this.log(msg);
-        this.punchMonster();
+      const targets = spell.target === 'enemies' ? this.aliveEnemies() : [singleTarget!];
+      const lines = [`${actor.name}は ${spell.name}を となえた！`];
+      let anyHit = false;
+      for (const enemy of targets) {
+        const result = calculateSpellDamage(spell.value, spell.element, enemy.def);
+        if (result.immune) {
+          lines.push(`${enemy.displayName}には まほうが ぜんぜん きかない！`);
+          continue;
+        }
+        anyHit = true;
+        enemy.hp -= result.value;
+        let line = `${enemy.displayName}に ${result.value}の ダメージ！`;
+        if (result.elemResult === 'weak') line += ' こうかは ばつぐんだ！';
+        else if (result.elemResult === 'resist') line += ' 手ごたえが うすい……';
+        lines.push(line);
+        if (enemy.hp <= 0) lines.push(this.finishEnemy(enemy).trim());
+        this.punchEnemy(enemy);
+      }
+      this.updateHpDisplay();
+      this.log(lines.filter((l) => l.length > 0).join('\n'));
+      if (!anyHit) {
+        // 全体が無効化された場合でもクリティカル演出等は不要。
       }
     } else if (spell.type === 'heal') {
-      if (spellId === 'zaorn') {
+      if (spell.id === 'zaorn') {
         const target = deadAlly(this.party);
         if (target) {
           target.hp = Math.min(target.maxHp, spell.value);
@@ -560,7 +706,7 @@ export class BattleScene extends Phaser.Scene {
         } else {
           this.log(`${actor.name}は ${spell.name}を となえたが、\n対象が いなかった……`);
         }
-      } else if (spellId === 'kiari') {
+      } else if (spell.id === 'kiari') {
         // 毒/睡眠(旧版のtmpSleep)を癒やす(index.html 15931行付近と同じ文言)。
         const target = this.party.find((m) => m.hp > 0 && (m.isPoisoned || (m.tmpSleep && m.tmpSleep > 0))) ?? actor;
         target.isPoisoned = false;
@@ -580,7 +726,7 @@ export class BattleScene extends Phaser.Scene {
     } else {
       // support(バフ/デバフ)。旧版のtmpAtk/tmpDef(符号のみが判定に使われ、
       // 正なら1.5倍・負なら0.5倍)とその残りターン数(3〜5ターン、ここでは3固定に
-      // 簡略化)を移植したもの。
+      // 簡略化)を移植したもの。ルカン(単体)/マヌーサ(敵全体)はspell.targetに従う。
       const turns = 3;
       if (spell.id === 'skala') {
         actor.tmpDef = spell.value || 20;
@@ -590,16 +736,17 @@ export class BattleScene extends Phaser.Scene {
         actor.tmpAtk = spell.value || 30;
         actor.tmpAtkTurns = turns;
         this.log(`${actor.name}は ${spell.name}を となえた！\n${actor.name}の こうげきりょくが あがった！`);
-      } else if (spell.id === 'rukan') {
-        this.monsterTmpDef = -(spell.value || 20);
-        this.monsterTmpDefTurns = turns;
-        this.log(`${actor.name}は ${spell.name}を となえた！\n${this.monster.name}の しゅびりょくが さがった！`);
+      } else if (spell.id === 'rukan' && singleTarget) {
+        singleTarget.tmpDef = -(spell.value || 20);
+        singleTarget.tmpDefTurns = turns;
+        this.log(`${actor.name}は ${spell.name}を となえた！\n${singleTarget.displayName}の しゅびりょくが さがった！`);
       } else if (spell.id === 'manusa') {
-        // 旧版の「幻惑」(パニック=tmpBlind、物理攻撃が5割で外れる)をそのまま移植。
-        // 従来はここでmonsterTmpAtkを下げる簡易表現をしていたが、実データ
-        // (index.html 16891行付近、succubusの魅惑の踊り)に合わせてtmpBlindに変更する。
-        this.monsterTmpBlind = (this.monsterTmpBlind || 0) + 2;
-        this.log(`${actor.name}は ${spell.name}を となえた！\n${this.monster.name}は こんらんした もようだ！`);
+        // 旧版の「幻惑」(パニック=tmpBlind、物理攻撃が5割で外れる)を敵全体に付与する
+        // (実データ: index.html 16891行付近、succubusの魅惑の踊り。spell.target==='enemies')。
+        this.aliveEnemies().forEach((enemy) => {
+          enemy.tmpBlind = (enemy.tmpBlind || 0) + 2;
+        });
+        this.log(`${actor.name}は ${spell.name}を となえた！\n敵は こんらんした もようだ！`);
       } else {
         this.log(`${actor.name}は ${spell.name}を となえた！`);
       }
@@ -648,7 +795,7 @@ export class BattleScene extends Phaser.Scene {
 
   private afterActorTurn(): void {
     this.busy = false;
-    if (this.monsterHp <= 0) {
+    if (this.aliveEnemies().length === 0) {
       this.onVictory();
       return;
     }
@@ -656,10 +803,10 @@ export class BattleScene extends Phaser.Scene {
     this.promptNextActor();
   }
 
-  private punchMonster(): void {
+  private punchEnemy(enemy: EnemyInstance): void {
     this.tweens.add({
-      targets: this.monsterSprite,
-      x: this.monsterSprite.x + 8,
+      targets: enemy.sprite,
+      x: enemy.sprite.x + 8,
       duration: 40,
       yoyo: true,
       repeat: 2,
@@ -692,91 +839,106 @@ export class BattleScene extends Phaser.Scene {
   }
 
   // ── モンスターのターン ──────────────────────────────────────────
+  // 旧版は敵1体につき1回ずつ行動する(複数体出現時は生存している敵の数だけ
+  // 攻撃が発生する)。ここではプレイヤー側の行動順(turnOrder/turnIndex)と
+  // 同じ構造の敵側行動順(enemyTurnOrder/enemyTurnIndex)を新たに設け、
+  // 生存中の敵を1体ずつ順番に行動させる。
   private monsterTurn(): void {
     this.clearMenu();
     this.busy = true;
-    const alive = this.party.filter((m) => m.hp > 0);
-    if (alive.length === 0) return;
+    this.enemyTurnOrder = this.aliveEnemies();
+    this.enemyTurnIndex = 0;
+    this.promptNextEnemyAction();
+  }
 
-    // 睡眠/石化/麻痺(monsterTmpSleep)状態では行動できない
+  private promptNextEnemyAction(): void {
+    if (this.party.every((m) => m.hp <= 0)) {
+      this.onDefeat();
+      return;
+    }
+    if (this.aliveEnemies().length === 0) {
+      this.onVictory();
+      return;
+    }
+    if (this.enemyTurnIndex >= this.enemyTurnOrder.length) {
+      this.busy = false;
+      this.startRound();
+      return;
+    }
+    const enemy = this.enemyTurnOrder[this.enemyTurnIndex];
+    this.enemyTurnIndex++;
+    if (enemy.dead) {
+      this.promptNextEnemyAction();
+      return;
+    }
+
+    // 睡眠/石化/麻痺(tmpSleep)状態では行動できない
     // (旧版index.html 16636行付近と同じ文言)。
-    if (this.monsterTmpSleep > 0) {
-      this.log(`${this.monster.name}は うごけない！`);
-      this.time.delayedCall(900, () => {
-        this.busy = false;
-        this.startRound();
-      });
+    if (enemy.tmpSleep > 0) {
+      this.log(`${enemy.displayName}は うごけない！`);
+      this.time.delayedCall(700, () => this.promptNextEnemyAction());
       return;
     }
-    // パニック/幻惑(monsterTmpBlind)状態だと5割の確率で攻撃が外れる。
-    if (this.monsterTmpBlind > 0 && Math.random() < 0.5) {
-      this.log(`${this.monster.name}の こうげき！\nしかし まぼろしに つつまれて こうげきが あたらない！`);
-      this.time.delayedCall(900, () => {
-        this.busy = false;
-        this.startRound();
-      });
+    // パニック/幻惑(tmpBlind)状態だと5割の確率で攻撃が外れる。
+    if (enemy.tmpBlind > 0 && Math.random() < 0.5) {
+      this.log(`${enemy.displayName}の こうげき！\nしかし まぼろしに つつまれて こうげきが あたらない！`);
+      this.time.delayedCall(700, () => this.promptNextEnemyAction());
       return;
     }
+    const alive = this.party.filter((m) => m.hp > 0);
     const target = alive[Math.floor(Math.random() * alive.length)];
+    const atkMod = enemy.tmpAtk > 0 ? 1.5 : enemy.tmpAtk < 0 ? 0.5 : 1;
 
     // status_attack特性を持つモンスターは、通常攻撃の代わりに一定確率で
     // 状態異常を伴う攻撃を行う(旧版のboss_desert_mummy「呪いの包帯」
     // index.html 17207行付近の実データ: 40%で毒を伴う攻撃)。
     const statusChance = 0.4 * statusResistMultiplier(target.equipment);
-    if (this.monster.traits?.includes('status_attack') && !target.isPoisoned && Math.random() < statusChance) {
-      const result = calculateMonsterAttack(this.monster, target, this.monsterAtkMod);
+    if (enemy.def.traits?.includes('status_attack') && !target.isPoisoned && Math.random() < statusChance) {
+      const result = calculateMonsterAttack(enemy.def, target, atkMod);
       target.hp = Math.max(0, target.hp - result.value);
       target.isPoisoned = true;
-      this.log(`${this.monster.name}の 呪いの こうげき！\n${target.name}に ${result.value}の ダメージ！\n毒に おかされた！`);
+      this.log(`${enemy.displayName}の 呪いの こうげき！\n${target.name}に ${result.value}の ダメージ！\n毒に おかされた！`);
       this.playEnemyAttackEffect();
       this.updatePartyStatus();
-      this.time.delayedCall(900, () => {
-        this.busy = false;
-        if (this.party.every((m) => m.hp <= 0)) this.onDefeat();
-        else this.startRound();
-      });
+      this.time.delayedCall(900, () => this.promptNextEnemyAction());
       return;
     }
-    const result = calculateMonsterAttack(this.monster, target, this.monsterAtkMod);
+    const result = calculateMonsterAttack(enemy.def, target, atkMod);
 
     if (result.evaded) {
-      this.log(`${this.monster.name}の こうげき！\n${target.name}は ひらりと かわした！`);
+      this.log(`${enemy.displayName}の こうげき！\n${target.name}は ひらりと かわした！`);
     } else {
       target.hp = Math.max(0, target.hp - result.value);
-      this.log(`${this.monster.name}の こうげき！\n${target.name}は ${result.value}の ダメージを うけた！`);
+      this.log(`${enemy.displayName}の こうげき！\n${target.name}は ${result.value}の ダメージを うけた！`);
       this.playEnemyAttackEffect();
 
       // 物理反射装備(はぐれメタルの鎧「刃」等)を持つ場合、受けたダメージの一部を跳ね返す。
       const reflectPct = getPhysicalReflectPct(target.equipment);
       if (reflectPct > 0) {
         const reflectDmg = Math.max(1, Math.floor(result.value * reflectPct));
-        this.monsterHp -= reflectDmg;
+        enemy.hp -= reflectDmg;
         this.updateHpDisplay();
-        this.log(`${this.monster.name}の こうげき！\n${target.name}は ${result.value}の ダメージを うけた！\n${target.name}の よろいが こうげきを はねかえした！\n${this.monster.name}に ${reflectDmg}の ダメージ！`);
+        let msg = `${enemy.displayName}の こうげき！\n${target.name}は ${result.value}の ダメージを うけた！\n${target.name}の よろいが こうげきを はねかえした！\n${enemy.displayName}に ${reflectDmg}の ダメージ！`;
+        if (enemy.hp <= 0) msg += this.finishEnemy(enemy);
+        this.log(msg);
       }
     }
     this.updatePartyStatus();
 
-    this.time.delayedCall(900, () => {
-      this.busy = false;
-      if (this.monsterHp <= 0) {
-        this.onVictory();
-      } else if (this.party.every((m) => m.hp <= 0)) {
-        this.onDefeat();
-      } else {
-        this.startRound();
-      }
-    });
+    this.time.delayedCall(900, () => this.promptNextEnemyAction());
   }
 
   // ── 表示更新 ──────────────────────────────────────────────────
   private updateHpDisplay(): void {
-    const ails: string[] = [];
-    if (this.monsterPoisoned) ails.push('毒');
-    if (this.monsterTmpSleep > 0) ails.push('睡眠');
-    if (this.monsterTmpBlind > 0) ails.push('パニック');
-    const tag = ails.length ? ` [${ails.join('/')}]` : '';
-    this.hpText.setText(`HP ${Math.max(0, this.monsterHp)}/${this.monster.maxHp}${tag}`);
+    this.enemies.forEach((enemy) => {
+      if (enemy.dead) return;
+      const ails: string[] = [];
+      if (enemy.poisoned) ails.push('毒');
+      if (enemy.tmpSleep > 0) ails.push('睡眠');
+      if (enemy.tmpBlind > 0) ails.push('パニック');
+      const tag = ails.length ? ` [${ails.join('/')}]` : '';
+      enemy.hpText.setText(`HP ${Math.max(0, enemy.hp)}/${enemy.def.maxHp}${tag}`);
+    });
   }
 
   // 旧版のupdatePartyStatus()内、状態異常タグ一覧の組み立てをそのまま移植
@@ -806,16 +968,23 @@ export class BattleScene extends Phaser.Scene {
   private onVictory(): void {
     this.clearMenu();
     const state = GameState.instance;
-    state.gold += this.monster.gold;
-    state.exp += this.monster.exp;
+    state.gold += this.totalGold;
+    state.exp += this.totalExp;
+
+    // 単体戦は従来通り「を たおした！」と報酬を1メッセージにまとめる。
+    // 複数戦では各撃破時(finishEnemy)に既に個別の撃破メッセージを出しているため、
+    // ここでは合計の経験値/ゴールドのみ表示する。
+    const messages: string[] =
+      this.enemies.length === 1
+        ? [`${this.primary.displayName}を たおした！\n${this.totalExp}の けいけんちと ${this.totalGold}Gを てにいれた！`]
+        : [`${this.totalExp}の けいけんちと ${this.totalGold}Gを てにいれた！`];
 
     // 旧版と同じく、生存メンバー全員がモンスターの経験値をそれぞれ満額で受け取る
     // (均等分配ではない)。レベルアップは旧版のwhileループ(1度に複数回上がりうる)
     // をsrc/battle/leveling.tsへ移植したものをそのまま使う。
-    const messages = [`${this.monster.name}を たおした！\n${this.monster.exp}の けいけんちと ${this.monster.gold}Gを てにいれた！`];
     const alive = this.party.filter((m) => m.hp > 0);
     for (const m of alive) {
-      m.exp += this.monster.exp;
+      m.exp += this.totalExp;
       const result = applyLevelUps(m);
       if (!result.leveledUp) continue;
       AudioManager.playSe(this, 'level_up');
@@ -849,8 +1018,9 @@ export class BattleScene extends Phaser.Scene {
       }
     }
     // サブストーリー(sq_01〜15)進行: ボス撃破に直結する段階のみ先行して移植。
-    // src/data/substories.ts参照。
-    messages.push(...handleBossVictorySQ(this.monster.id));
+    // src/data/substories.ts参照。ボス戦は常に単体戦のためprimaryを使う。
+    const primaryId = this.primary.def.id;
+    messages.push(...handleBossVictorySQ(primaryId));
 
     // 偽王討伐編(index.html 15167〜15218行/12356〜12419行付近を移植)。
     // boss_maou(第1形態)撃破 → 中間演出 → boss_maou_final(第2形態)へ連続突入。
@@ -858,7 +1028,7 @@ export class BattleScene extends Phaser.Scene {
     // 王城へ帰還(王に再度話しかけるとboss_gura_finalへ)。
     // boss_gura_final撃破 → 真エンディング → last_boss_defeated成立 → 自由行動へ。
     this.nextScene = () => this.scene.start('Field');
-    if (this.monster.id === 'boss_maou') {
+    if (primaryId === 'boss_maou') {
       messages.push(
         '王の 面影は 崩れ落ちた……\nしかし……！',
         '『……よくぞ ここまで 来た……\n境界の 使者よ……\n……だが……まだ 終わりでは ない……！！\nこれが わしの 抱え続けた\n澱みの 姿……直視するがいい……！』',
@@ -866,7 +1036,7 @@ export class BattleScene extends Phaser.Scene {
         '【澱みの 化身】が 現れた！！\nこれが ボルド王の 心の 奥に\n巣食い続けてきた 恐れの 姿——\n分断そのものが 凝り固まった 姿……！！'
       );
       this.nextScene = () => this.scene.start('Battle', { monsterId: 'boss_maou_final' });
-    } else if (this.monster.id === 'boss_maou_final') {
+    } else if (primaryId === 'boss_maou_final') {
       messages.push(
         '澱みの 化身は 断末魔のように 唸りを 上げながら\n崩れ 溶けていった……！！\nドロドロと 渦巻いていた 黒い 靄が、\nまるで 十年分の 悲鳴を 吐き出すように\nこの城 全体から 外へと 流れ出していく——！',
         '（……聞こえる。\n声にならない 無数の 声が。\n『信じていたのに』『なぜ 見捨てた』\n『どうか もう一度……』——\n澱みに 溶け込んでいた 想いの ひとつひとつが、\n消える 間際に ほんの一瞬 響いた 気が した。）',
@@ -882,7 +1052,7 @@ export class BattleScene extends Phaser.Scene {
       // npc_gramnia_king)。map_castle_1fは町からの経路が存在しない孤立マップ
       // だったため、実際に到達できるこちらへ帰還させる。
       this.nextScene = () => this.scene.start('Field', { mapId: 'map_castle_01', x: 12, y: 14 });
-    } else if (this.monster.id === 'boss_gura_final') {
+    } else if (primaryId === 'boss_gura_final') {
       const heroName = this.party[0]?.name ?? '勇者';
       const allNames = state.party.map((m) => m.name).join('、');
       messages.push(

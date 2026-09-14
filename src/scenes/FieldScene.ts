@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
 import { MapRegistry } from '../data/MapRegistry';
 import { isFieldLikeMapId, isSolidTile } from '../data/tileIds';
+import { TILE } from '../data/tileIds';
 import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE } from '../render/TileTextures';
 import { MONSTERS } from '../data/monsters';
 import { isBossNpcId } from '../data/bosses';
@@ -355,15 +356,18 @@ export class FieldScene extends Phaser.Scene {
       .setAlpha(0);
     const scale = Math.min(width / this.narrationImage.width, height / this.narrationImage.height);
     this.narrationImage.setScale(scale);
+    // 旧版のCSS(bottom:16%; left:13%; width:74%; max-height:62%)に合わせ、
+    // 額縁の内側の余白部分(縦22%〜84%)の中央に文章を大きめに表示する。
     this.narrationText = this.add
-      .text(width * 0.15, height * 0.24, '', {
-        fontSize: '12px',
+      .text(width / 2, height * 0.53, '', {
+        fontSize: '15px',
         color: '#3a2a18',
         fontFamily: 'Georgia, serif',
-        wordWrap: { width: width * 0.7 },
-        lineSpacing: 6,
-        align: 'left',
+        wordWrap: { width: width * 0.68 },
+        lineSpacing: 10,
+        align: 'center',
       })
+      .setOrigin(0.5, 0.5)
       .setScrollFactor(0)
       .setDepth(201)
       .setAlpha(0);
@@ -412,13 +416,45 @@ export class FieldScene extends Phaser.Scene {
     for (let y = 0; y < h; y++) {
       const row: number[] = [];
       for (let x = 0; x < w; x++) {
-        row.push(getAtlasFrameIndex(this.map.tiles[y][x], pickTileVariant(x, y)));
+        const tileId = this.map.tiles[y][x];
+        // 単体の庭木(タイル17)は、地面タイル1枚として塗りつぶすと隣接タイルとの
+        // 境界が不自然な緑の縁取りになってしまう。旧版もこれは地面(草地)の上に
+        // 立つ「物」として扱っていた実データがあるため、地面自体は草地として
+        // 描き、木そのものは drawTreeOverlays() で実素材のスプライトとして
+        // 上に重ねる(タイルの置き換えではなく物としての上書き)。
+        const baseTileId = tileId === TILE.TREE ? TILE.GRASS : tileId;
+        row.push(getAtlasFrameIndex(baseTileId, pickTileVariant(x, y)));
       }
       data.push(row);
     }
     const tilemap = this.make.tilemap({ data, tileWidth: TILE_ATLAS_TILE_SIZE, tileHeight: TILE_ATLAS_TILE_SIZE });
     const tileset = tilemap.addTilesetImage('chips', TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE, TILE_ATLAS_TILE_SIZE);
     if (tileset) tilemap.createLayer(0, tileset, 0, 0);
+    this.drawTreeOverlays();
+  }
+
+  // タイル17(庭木)の位置に、実素材の木の画像(旧版のdeco/フォルダ、
+  // src/data/decoAssets.ts参照)をタイル下端基準で重ねて表示する。
+  private static readonly TREE_VARIANTS = ['deco_tree_oak_sm', 'deco_tree_oak_lg', 'deco_tree_pine_sm', 'deco_tree_pine_md', 'deco_tree_round'];
+  private drawTreeOverlays(): void {
+    const w = this.map.widthTiles;
+    const h = this.map.heightTiles;
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        if (this.map.tiles[y][x] !== TILE.TREE) continue;
+        const variant = FieldScene.TREE_VARIANTS[pickTileVariant(x, y) % FieldScene.TREE_VARIANTS.length];
+        const sprite = this.add.sprite(x * TILE_PX + TILE_PX / 2, y * TILE_PX + TILE_PX, variant);
+        sprite.setOrigin(0.5, 1);
+        const targetH = TILE_PX * 1.4;
+        sprite.setScale(targetH / sprite.height);
+        // depth=0(既定値)のままにする。メッセージウィンドウ等の画面固定UIは
+        // 明示的なdepth指定を持たず「深度が同じなら生成順が後のものが手前」という
+        // Phaserの規則に頼って常に最前面に出ている。木をdepth>0にすると、この
+        // 前提が崩れてUIより木が手前に出てしまう(実際に発生した不具合)ため、
+        // 深度は他のマップ上オブジェクトと揃え、生成順(NPC/パーティーより先)だけで
+        // 手前/奥を決める。
+      }
+    }
   }
 
   // NPCのidから見た目のテクスチャキーを決める。
@@ -521,6 +557,9 @@ export class FieldScene extends Phaser.Scene {
       if (this.findExit(x, y)) return false;
       if (this.map.npcs.some((n) => this.isNpcActive(n) && n.tileX === x && n.tileY === y)) return false;
       if (state.posX === x && state.posY === y) return false;
+      // 隊列の2〜4人目(moveHistory)が今いるマスにもNPCが重なって歩いてしまう
+      // (先頭以外の仲間とNPCがすり抜ける不具合)のを防ぐ。
+      if (this.moveHistory.some((h) => h.x === x && h.y === y)) return false;
       return true;
     };
 
@@ -693,9 +732,31 @@ export class FieldScene extends Phaser.Scene {
     const chance = boosted ? 0.8 : 0.5;
     if (this.stepsSinceEncounter >= threshold && Math.random() < chance) {
       this.stepsSinceEncounter = 0;
-      const monsterId = pool[Math.floor(Math.random() * pool.length)];
-      this.scene.start('Battle', { monsterId });
+      const monsterIds = this.rollEncounterGroup(pool);
+      this.scene.start('Battle', { monsterIds });
     }
+  }
+
+  // 旧版のexecuteBattle()内、ランダムエンカウントの同時出現数決定ロジック
+  // (index.html 16337〜16340行付近)を移植したもの。洞窟/ダンジョン系や
+  // パーティーの最高レベルに応じて同時に現れる敵の数が増える。5体以上の
+  // 前列/後列レイアウトは本移植では省略し、実用上ほとんどのプレイヤーが
+  // 経験する範囲(最大4体)に簡略化している。
+  private rollEncounterGroup(pool: string[]): string[] {
+    const state = GameState.instance;
+    const mapId = this.map.id;
+    const isCave = mapId.includes('dungeon') || mapId.includes('cave');
+    const isMid = mapId.includes('tower') || mapId.includes('desert');
+    const isLate = mapId.includes('death') || mapId.includes('demon');
+    const maxLv = Math.max(...state.party.map((m) => m.level));
+    let maxEnemies = 1;
+    if (isCave || maxLv >= 3) maxEnemies = 2;
+    if (isMid || maxLv >= 6) maxEnemies = 3;
+    if (isLate || maxLv >= 10) maxEnemies = 4;
+    const count = Math.floor(Math.random() * maxEnemies) + 1;
+    const ids: string[] = [];
+    for (let i = 0; i < count; i++) ids.push(pool[Math.floor(Math.random() * pool.length)]);
+    return ids;
   }
 
   private interact(): void {

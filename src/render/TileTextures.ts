@@ -278,34 +278,6 @@ function makePillarTexture(scene: Phaser.Scene, key: string): void {
   g.destroy();
 }
 
-// 単体の庭木(タイル17)。旧版は本来これを専用画像(externalImages['tree'])で
-// 描く設計だったが、そのURLがコード上どこにも代入されておらず実際には
-// 常に未読込のまま終わる死んだ経路だった。そのため見た目は本物のデータに
-// 基づかない。実マップ(例: map_town_01の(42-43,13-14))では石畳(タイル10)に
-// 隣接して置かれることが多く、地の色を塗りつぶすとタイルの四角い境界が
-// 目立ってしまう。v3は単一Tilemapレイヤーで地面と装飾を合成できないため、
-// 背景を薄い半透明の緑にとどめ、樹冠をタイルいっぱいまで大きく描くことで
-// (地面の見える面積を最小化し)境界の露出を軽減する。
-function makeTreeTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
-  const g = scene.add.graphics();
-  g.fillStyle(0x2d8b20, 0.25);
-  g.fillRect(0, 0, T, T);
-  g.fillStyle(0x000000, 0.2);
-  g.fillCircle(T / 2 + 1, T * 0.56 + 2, T * 0.5);
-  g.fillStyle(0x4a2a08, 1);
-  g.fillRect(T / 2 - 2, T * 0.6, 4, T * 0.35);
-  g.fillStyle(0x155208, 1);
-  g.fillCircle(T / 2, T * 0.5, T * 0.5);
-  g.fillStyle(0x1e6a0c, 1);
-  g.fillCircle(T / 2 - 1, T * 0.44, T * 0.42);
-  g.fillStyle(0x287a12, 1);
-  g.fillCircle(T / 2 - 3 + rnd() * 2, T * 0.38, T * 0.3);
-  g.fillStyle(0x54a028, 0.6);
-  g.fillCircle(T / 2 - 5, T * 0.3, T * 0.12);
-  g.generateTexture(key, T, T);
-  g.destroy();
-}
-
 function makeFlowerBedTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
   const g = scene.add.graphics();
   g.fillStyle(0x2a5c18, 1);
@@ -386,7 +358,9 @@ const BUILDERS: Record<number, (scene: Phaser.Scene, key: string, rnd: () => num
   [TILE.CARPET]: (s, k) => makeCarpetTexture(s, k),
   [TILE.CASTLE_WALL]: makeCastleWallTexture,
   [TILE.PILLAR]: (s, k) => makePillarTexture(s, k),
-  [TILE.TREE]: makeTreeTexture,
+  // TILE.TREE(単体の庭木)は地面タイルとして塗りつぶすと隣接タイルとの境界が
+  // 不自然に目立つため、ここでは登録せず草地として描いた上に実素材の木
+  // スプライトを重ねる方式にした(FieldScene.drawTreeOverlays()参照)。
   [TILE.FLOWER_BED]: makeFlowerBedTexture,
   [TILE.COUNTER]: (s, k) => makeCounterTexture(s, k),
   [TILE.PURPLE_A]: (s, k) => makeDoorTexture(s, k, 0x8040a0),

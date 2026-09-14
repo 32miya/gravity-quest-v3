@@ -4,10 +4,11 @@ import { mostInjuredAlly, deadAlly } from './stats';
 import type { PartyMember } from '../data/types';
 
 // 旧版のdecideAutoAction()(戦闘コマンド「さくせん」によるオート戦闘AI)を
-// 移植したもの。旧版は複数体の敵から対象を選ぶ必要があったが、v3の戦闘は
-// 常に敵1体のみのため対象選択ロジックは省略している。また「ぜんりょく」
-// (職業固有の必殺技、ガチ攻め時に1戦闘1回だけ使える)はv3に職業スキル
-// システム自体が無いため対象外(ガチ攻めは代わりに最強の攻撃呪文を優先する)。
+// 移植したもの。複数体出現時の狙う相手の選択はBattleScene.chooseTarget()側
+// (残りHPが最も低い敵を狙う簡易AI)に委ねているため、ここでは行動の種類
+// (attack/spell/item)だけを決める。また「ぜんりょく」(職業固有の必殺技、
+// ガチ攻め時に1戦闘1回だけ使える)はv3に職業スキルシステム自体が無いため
+// 対象外(ガチ攻めは代わりに最強の攻撃呪文を優先する)。
 export type AutoStrategy = 'aggressive' | 'moderate' | 'economy' | 'survival';
 
 export const STRATEGY_ORDER: AutoStrategy[] = ['aggressive', 'moderate', 'economy', 'survival'];

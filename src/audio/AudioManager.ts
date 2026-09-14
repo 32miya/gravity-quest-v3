@@ -93,8 +93,42 @@ class AudioManagerImpl {
   private currentBgmKey: string | null = null;
   private currentBgm: Phaser.Sound.BaseSound | null = null;
   private loadingBgmKey: string | null = null;
+  // 旧版のAudioManager.masterVolume/isMuted+仮想コントローラーの音量スライダー
+  // (index.html #volume-slider、value=0.7が既定)を移植したもの。Phaserの
+  // サウンドマネージャーはゲーム全体で単一インスタンスのため、ここで
+  // volume/muteを一括制御すれば全SE/BGMに反映される。
+  private soundManager: Phaser.Sound.BaseSoundManager | null = null;
+  private masterVolume = 0.7;
+  private muted = false;
+
+  private captureSoundManager(scene: Phaser.Scene): void {
+    if (!this.soundManager) {
+      this.soundManager = scene.sound;
+      this.soundManager.volume = this.masterVolume;
+      this.soundManager.mute = this.muted;
+    }
+  }
+
+  setMasterVolume(volume: number): void {
+    this.masterVolume = volume;
+    if (this.soundManager) this.soundManager.volume = volume;
+  }
+
+  getMasterVolume(): number {
+    return this.masterVolume;
+  }
+
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.soundManager) this.soundManager.mute = muted;
+  }
+
+  isMuted(): boolean {
+    return this.muted;
+  }
 
   preloadSe(scene: Phaser.Scene): void {
+    this.captureSoundManager(scene);
     Object.entries(SE_FILES).forEach(([key, file]) => scene.load.audio('se_' + key, `assets/audio/${file}`));
   }
 

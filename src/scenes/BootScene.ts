@@ -10,6 +10,9 @@ import { PARTY_EXT_IDS, partyTextureKey } from '../data/partySprites';
 import { DECO_ASSET_NAMES } from '../data/decoAssets';
 import type { RawMapFile } from '../data/types';
 
+const BATTLE_BG_KEYS = ['default', 'demon', 'dungeon', 'tower', 'desert', 'mountain', 'snow', 'forest_day', 'forest_night', 'sea', 'final'];
+const BATTLE_BG_EXT: Record<string, string> = { sea: 'jpg', forest_day: 'jpg', forest_night: 'jpg', snow: 'jpg' };
+
 // 起動時に一度だけ実行し、このプロトタイプで使うテクスチャを生成する。
 // マップチップ(草原/森/山/高山/溶岩/水/砂漠)は旧版のdrawProceduralTile()を
 // 移植したTileTextures.tsで生成する。
@@ -112,6 +115,13 @@ export class BootScene extends Phaser.Scene {
     DECO_ASSET_NAMES.forEach((name) => {
       this.load.image(`deco_${name}`, `assets/deco/${name}.png`);
     });
+
+    // バトル背景(旧版executeBattle()のbgUrl解決ロジック、
+    // src/data/battleBackgrounds.ts参照)。雪原/森(昼夜)/海上はローカル実画像、
+    // それ以外は旧版が使うCDN実画像をそのまま取得・ローカル資産化した。
+    BATTLE_BG_KEYS.forEach((key) => {
+      this.load.image(`battle_bg_${key}`, `assets/battle_bg/${key}.${BATTLE_BG_EXT[key] ?? 'jpeg'}`);
+    });
   }
 
   create(): void {
@@ -120,6 +130,7 @@ export class BootScene extends Phaser.Scene {
 
     this.makeSolidTexture('tile_wall', 0x555555); // まだチップ未移植のタイル(壁等)の代用
     this.makeSolidTexture('npc', 0x50c878); // 未対応NPC種別用の代用(将来の種別追加時のフォールバック)
+    this.makeParticleTexture('fx_particle'); // 魔法エフェクト用の光る粒子(src/battle/spellEffects.ts参照)
     // 大型装飾の当たり判定確保専用マーカー(obj_fill/obj_statue_foot等)。
     // 旧版でも何も描画しないため、完全な透明テクスチャにする。
     this.add.graphics().generateTexture('invisible', 1, 1);
@@ -183,6 +194,16 @@ export class BootScene extends Phaser.Scene {
     g.fillCircle(cx + size * 0.05, size * 0.27, size * 0.02);
     g.lineStyle(3, 0x6a2a80, 0.8);
     g.strokeTriangle(cx, size * 0.18, size * 0.18, size * 0.95, size * 0.82, size * 0.95);
+    g.generateTexture(key, size, size);
+    g.destroy();
+  }
+
+  private makeParticleTexture(key: string, size = 16): void {
+    const g = this.add.graphics();
+    g.fillStyle(0xffffff, 0.5);
+    g.fillCircle(size / 2, size / 2, size / 2);
+    g.fillStyle(0xffffff, 1);
+    g.fillCircle(size / 2, size / 2, size / 2 * 0.5);
     g.generateTexture(key, size, size);
     g.destroy();
   }

@@ -3,6 +3,8 @@ import { BootScene } from './scenes/BootScene';
 import { TitleScene } from './scenes/TitleScene';
 import { FieldScene } from './scenes/FieldScene';
 import { BattleScene } from './scenes/BattleScene';
+import { initVirtualGamepad } from './ui/gamepad';
+import { initVolumeControl } from './ui/volumeControl';
 
 // 旧版はcanvas.width=480固定でdevicePixelRatioを一切考慮していなかった。
 // Phaser.Scale.FITはCSS上の表示サイズを自動調整するが、高解像度端末での
@@ -20,3 +22,7 @@ new Phaser.Game({
   },
   scene: [BootScene, TitleScene, FieldScene, BattleScene],
 });
+
+// 旧版の仮想コントローラー(画面下部のD-pad/A・Bボタン)を移植したもの。
+initVirtualGamepad();
+initVolumeControl();
