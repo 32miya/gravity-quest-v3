@@ -25,8 +25,10 @@ import {
   narrate2ndLoopTownNpc,
   narrateDarkGeneralGate,
   narrateDynamicStoryNpc,
+  narrateEdenEntrance,
   narrateKing,
   narrateSecretTraveler,
+  EDEN_SHOP_ITEM_IDS,
   SUBSTORIES,
 } from '../data/substories';
 import { getPostgameNpcs } from '../data/postgameNpcs';
@@ -538,6 +540,25 @@ export class FieldScene extends Phaser.Scene {
       this.startClassChangeFlow();
       return;
     }
+    // 隠れ里エデン(sq_09)への入口「かくし扉」。
+    if (target.id === 'obj_eden_entrance') {
+      const gate = narrateEdenEntrance();
+      if (!gate.canEnter) {
+        this.showPlainMessage(gate.messages);
+        return;
+      }
+      this.showPlainMessage(gate.messages, () => {
+        this.openListMenu(['はい', 'いいえ'], (idx) => {
+          if (idx !== 0) return;
+          this.scene.start('Field', { mapId: 'map_eden', x: 11, y: 13 });
+        });
+      });
+      return;
+    }
+    if (target.id === 'npc_eden_shop') {
+      this.startEdenShopFlow();
+      return;
+    }
     if (isChestNpc(target.id)) {
       this.openChest(target);
       return;
@@ -632,6 +653,40 @@ export class FieldScene extends Phaser.Scene {
           ]);
         });
       });
+    });
+  }
+
+  // ── 隠れ里エデン道具屋 ──────────────────────────────────────────
+  // 旧版のnpc_eden_shop(index.html 13079〜13099行)を移植。世界樹の葉/
+  // 魔法のせいすい/やくそう/毒消し草の4点を通常価格の1.5倍で売る固定品揃え。
+  private startEdenShopFlow(): void {
+    this.showPlainMessage(
+      ['【エデン 道具屋】\nエデンで 作った 貴重な 品々です。\n王の 兵士の 目を くぐって 集めたものだから\n少し お高いですが……。'],
+      () => this.renderEdenShopMenu()
+    );
+  }
+
+  private renderEdenShopMenu(): void {
+    const stock = EDEN_SHOP_ITEM_IDS.map((id) => ITEMS[id]).filter((item): item is ItemDef => !!item);
+    const labels = [...stock.map((item) => `${item.name} ${Math.floor(item.price * 1.5)}G`), 'やめる'];
+    this.openListMenu(labels, (idx) => {
+      if (idx < 0 || idx >= stock.length) return;
+      const item = stock[idx];
+      const price = Math.floor(item.price * 1.5);
+      const state = GameState.instance;
+      if (state.gold < price) {
+        this.showPlainMessage(['おかねが たりません！'], () => this.renderEdenShopMenu());
+        return;
+      }
+      const target = state.party.find((m) => m.inventory.length < 8);
+      if (!target) {
+        this.showPlainMessage(['もちものが いっぱいです！'], () => this.renderEdenShopMenu());
+        return;
+      }
+      state.gold -= price;
+      target.inventory.push(item.id);
+      AudioManager.playSe(this, 'decision');
+      this.showPlainMessage([`${target.name}は ${item.name}を うけとった！`], () => this.renderEdenShopMenu());
     });
   }
 

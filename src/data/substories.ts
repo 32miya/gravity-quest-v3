@@ -1,5 +1,6 @@
 import { ITEMS } from './items';
 import { GameState } from '../state/GameState';
+import { MapRegistry } from './MapRegistry';
 import type { PartyMember } from './types';
 
 export interface SubstoryDef {
@@ -674,6 +675,12 @@ const DYNAMIC_STORY_NPC_IDS = new Set([
   'npc_dharma_monk_r',
   'npc_sub_smith',
   'npc_death_warden_barrier',
+  'npc_eden_elder',
+  'npc_eden_rebel',
+  'npc_eden_poet',
+  'npc_eden_child',
+  'npc_eden_refugee',
+  'npc_eden_inn',
 ]);
 
 export function isDynamicStoryNpc(id: string): boolean {
@@ -687,6 +694,12 @@ export function narrateDynamicStoryNpc(id: string): string[] {
   if (id === 'npc_dharma_monk_l' || id === 'npc_dharma_monk_r') return narrateDharmaMonk(id);
   if (id === 'npc_sub_smith') return narrateSubSmith();
   if (id === 'npc_death_warden_barrier') return narrateDeathWardenBarrier();
+  if (id === 'npc_eden_elder') return narrateEdenElder();
+  if (id === 'npc_eden_rebel') return narrateEdenRebel();
+  if (id === 'npc_eden_poet') return narrateEdenPoet();
+  if (id === 'npc_eden_child') return narrateEdenChild();
+  if (id === 'npc_eden_refugee') return narrateEdenRefugee();
+  if (id === 'npc_eden_inn') return narrateEdenInn();
   return [];
 }
 
@@ -929,6 +942,224 @@ export function checkMemoryFlash(mapId: string): string[] | null {
   state.flags[entry.flag] = true;
   return [entry.flash];
 }
+
+// 隠れ里エデンの長老/反乱軍の隊長が参照する「取り戻した記憶の数」
+// (index.html 12989行付近の_memC)。
+function countMemoriesRecovered(): number {
+  const state = GameState.instance;
+  return Object.values(MEMORY_MAP).filter((e) => state.flags[e.flag]).length;
+}
+
+// 偽王討伐編: 城・城下町の残り暗黒兵士数(index.html 12295行_countRemainingGuards()
+// を移植)。旧版を突き合わせたところ、これを実際に解放してカウントを減らす
+// インタラクションはコード上どこにも存在せず(2nd_guard_*フラグはレンダリング側の
+// 表示分岐でのみ参照され、代入箇所が皆無)、常に総数のまま変化しない未完成の
+// 仕組みだと判明した。旧版と同じ実際の挙動として、そのまま移植する。
+function countRemainingGuards(): number {
+  const state = GameState.instance;
+  const guardIds = ['guard', 'soldier', 'knight', 'veteran', 'npc_story_citizen'];
+  let count = 0;
+  for (const mapId of ['map_town_01', 'map_castle_1f']) {
+    const npcs = MapRegistry.get(mapId)?.npcs ?? [];
+    for (const n of npcs) {
+      if (!guardIds.some((g) => n.id.includes(g))) continue;
+      const flagKey = `2nd_guard_${mapId}_${n.tileX},${n.tileY}`;
+      if (!state.flags[flagKey]) count++;
+    }
+  }
+  return count;
+}
+
+// ═══════════════════ 隠れ里エデン(sq_09) ═══════════════════
+// 旧版のindex.html 12968〜13100行付近を移植。マップ本体(map_eden)は既に
+// 実データとしてpublic/data/maps.jsonに存在するが、そこへ至る入口
+// (obj_eden_entrance、map_field_3_3の(22,22)に実データとして既に配置済み)
+// への到達・分岐ロジックがv3側に一切なく、実質到達不能だった。
+
+// 南の島のかくし扉(obj_eden_entrance)。flag_tower_cleared/flag_2nd_maou_cleared/
+// last_boss_defeatedのいずれかが立っていないと開かない(index.html 12969行)。
+export function narrateEdenEntrance(): { messages: string[]; canEnter: boolean } {
+  const state = GameState.instance;
+  if (state.flags.flag_tower_cleared || state.flags.flag_2nd_maou_cleared || state.flags.last_boss_defeated) {
+    return {
+      canEnter: true,
+      messages: ['草むらの 中に 隠し扉がある……！\n「かくし扉」だ……。\nここに 何かが あるようだ。\n中に 入りますか？'],
+    };
+  }
+  return {
+    canEnter: false,
+    messages: ['草むらに 古い 石段の 痕跡がある……。\n（まだ 何も ない 廃地のようだ）'],
+  };
+}
+
+// エデン内のどのNPCと話しても、まだsq_09が始まっていなければ最初の一度だけ
+// 記録メッセージが挟まる(index.html 12985行)。
+function ensureSQ09Started(): string[] {
+  const state = GameState.instance;
+  if (state.getSQ('sq_09') === 0) {
+    state.startSQ('sq_09');
+    return ['（ふしぎな台帳に 「エデンの誓い」が 記録された）'];
+  }
+  return [];
+}
+
+function narrateEdenElder(): string[] {
+  const state = GameState.instance;
+  const messages = ensureSQ09Started();
+  const memC = countMemoriesRecovered();
+  const guardL = countRemainingGuards();
+
+  if (state.flags.last_boss_defeated) {
+    if (state.getSQ('sq_09') === 4 && !state.isSQDone('sq_09')) {
+      messages.push(
+        '【長老ガルドス】\n……よく やり遂げた。\n約束の もの、「和解の 証」を 受け取れ。\nこれは エデンの 人々が\n10年間 守り続けてきた 証じゃ……！'
+      );
+      messages.push(...grantSQReward('sq_09'));
+      messages.push('（ふしぎな台帳に 「真実を証明する 和解の証を 見つけた」が 記録された）');
+    }
+    messages.push('【長老ガルドス】\n王が 戻った……！\n10年の 孤独が 報われた！\n境界の 使者よ……ありがとう！！');
+  } else if (guardL === 0 && memC === Object.keys(MEMORY_MAP).length) {
+    messages.push('【長老ガルドス】\n全ての 記憶と 仲間が 揃った……！\nもう 行きなさい。\n王の 澱みを 浄化して くれ！！');
+  } else if (memC > 0) {
+    messages.push(
+      `【長老ガルドス】\n記憶が ${memC}個 戻りましたね。\n10年前……あの日\nボルド王は 大切な 何かを 失い\n独り 世界を 拒むように なった……。`
+    );
+    messages.push(
+      '【長老ガルドス】\n私は 10年間 この里を 守ってきた。\n王の 心に もう一度 届く 者が\n必ず 来ると 信じていたから……。\nあなたたちが その人たちです！'
+    );
+    if (memC >= 2) {
+      messages.push(
+        '【長老ガルドス】\nラムダスという 賢者を 知っていますか……？\nバルゴの 盟友で、大賢者アークの 遺訓を\n各地に 残して 回っていた 人物です。\n最後に 姿を 見せたのは\n『異世界の 旅人』が 目撃されたという\n噂の 地だったと 聞きます……\n今も どこかで 見守っているのかも しれません。'
+      );
+    }
+  } else {
+    messages.push(
+      '【長老ガルドス】\nここが 「隠れ里 エデン」です。\n王の 心が 閉ざされてから……\n城下町を 逃げ出した 人々が\n力を 合わせて 作った 街です。'
+    );
+    messages.push(
+      '（見渡せば、粗末だが 温かみの ある 木の家々が\n寄り添うように 並んでいる。\n畑を 耕す 老人、井戸端で 笑う 女たち、\n駆け回る 子供たち――\n城下町とは 違う、\nどこか 剥き出しの 『生きている』 空気が あった。）'
+    );
+    messages.push(
+      '【長老ガルドス】\nわしも かつては 城下町の 鍛冶屋でした。\nある日 突然、王の 命で\n何の 説明も なく 住処を 追われましてな……。\nここに 流れ着いた 者は 皆、\n似たような 事情を 抱えています。'
+    );
+    messages.push(
+      '【長老ガルドス】\n王の 仕組みに 傷つけられ\n消えていった 者たちの 悲しみが\n魔王城に 澱みとなって 集まっています。\nその 澱みを 浄化し\n王の 本当の 姿を 取り戻して ください……！'
+    );
+    messages.push(
+      '【長老ガルドス】\nこの里には 昔から 伝わる 話がある。\n20年前……バルゴという 男が\n王に 送られた 英雄だったが\n使い捨てられそうに なり 生き延びた。\nその時に 受けた 傷が 今も 深く\n『海賊王』と 呼ばれる 今も\n消えないのだと 聞いています。\nそして ラムダスという 賢者と 出会い\n真実を 広めようとした……。'
+    );
+    messages.push(
+      '【長老ガルドス】\nその バルゴが この エデンの 地図を\nこっそり 残してくれたんじゃ。\n「次の 使者が 迷ったとき\nここへ 辿り着けるように」と……。\nあなたたちが その 使者たちです！'
+    );
+    if (state.getSQ('sq_09') === 1) {
+      state.advanceSQ('sq_09', 2);
+      messages.push('（ふしぎな台帳に 「隠れ里エデンに到達し、長老ガルドスと話した」が 記録された）');
+    }
+  }
+  return messages;
+}
+
+function narrateEdenRebel(): string[] {
+  const state = GameState.instance;
+  const messages = ensureSQ09Started();
+  if (state.getSQ('sq_09') === 3 && state.flags.flag_2nd_maou_cleared && !state.isSQDone('sq_09')) {
+    messages.push(
+      '【反乱軍の隊長】\n魔王城を 倒したか……！\nよし、これを 受け取れ——\n「封印の書状」だ。\n十年間、王が 使い続けた\n英雄抹殺の 命令書の 写しだ。\nこれで 王が 何を 恐れて\nこの 仕組みを 続けてきたのか、\n証明できる！'
+    );
+    state.advanceSQ('sq_09', 4);
+    messages.push('（ふしぎな台帳に 「王の孤独の証拠 封印の書状を入手した」が 記録された）');
+    return messages;
+  }
+  const guardL = countRemainingGuards();
+  const memC = countMemoriesRecovered();
+  if (state.flags.last_boss_defeated) {
+    messages.push('【反乱軍の隊長】\nやった……やったぞ！\n10年間 待ち続けた この日が！\nエデンの みんなに 知らせに 行かなければ！！');
+  } else if (guardL === 0) {
+    messages.push('【反乱軍の隊長】\n城の 兵士たちを 全員 解放した……！\nあとは 王の 澱みを 浄化するのみ だ！\n城に 乗り込め！！ 今こそ 決着の 時！！');
+  } else if (memC > 2) {
+    messages.push(`【反乱軍の隊長】\n城下町と エニシア城の\n兵士たちが まだ 闇に 囚われている！\n残り ${guardL}人 だ！\n全員 解放すれば 澱みの 力が 弱まる！`);
+  } else {
+    messages.push('【反乱軍の隊長】\n俺たちは 10年間\n王の 圧政に 抵抗し続けてきた！\n城下町には まだ 闇に 囚われた\n仲間たちが いる……。');
+    messages.push(
+      '【反乱軍の隊長】\nだが 俺たちじゃ 手が 出せない。\nお前たちなら できる！\n魔王城の 澱みを 浄化したら また 来い——\n王の 孤独の 正体を 暴く 証拠を 渡してやる！'
+    );
+    if (state.getSQ('sq_09') === 2) {
+      state.advanceSQ('sq_09', 3);
+      messages.push('（ふしぎな台帳に 「反乱軍の隊長の依頼を受けた」が 記録された）');
+    }
+  }
+  return messages;
+}
+
+function narrateEdenPoet(): string[] {
+  const messages = ensureSQ09Started();
+  if (GameState.instance.flags.last_boss_defeated) {
+    messages.push(
+      '【吟遊詩人カルロ】\nそれは 伝説の始まり……\n闇の 10年を 乗り越えた\n使者たちの 詩を 歌わせてくれ！\n────これが 歌われる日が 来るとは！'
+    );
+    messages.push(
+      '【吟遊詩人カルロ】\n♪ バルゴの 拳が 嵐を 砕き\nラムダスの 声が 闇を 裂いた\n語り継がれた その 意志を 継いで\n名もなき 使者たちが\n王座の 澱みを 打ち払った ♪'
+    );
+  } else {
+    messages.push('【吟遊詩人カルロ】\n♪ 十年前の 王の 嘆きよ……\n閉ざされた 心 悲しみよ……\n十年後の 使者よ……届けておくれ\n真実の光を 闇の城へと ♪');
+    messages.push(
+      '【吟遊詩人カルロ】\n……この歌は 10年前から\n語り継がれている 詩です。\n「使者が 時を 越えて 来る」という\n予言が 込められているそうです。'
+    );
+    messages.push(
+      '【吟遊詩人カルロ】\nバルゴの 話は もう 長老様から\nお聞きに なったかも しれませんね。\nなら 私からは……この 歌の 生まれた\n本当の いきさつを お話ししましょう。'
+    );
+    messages.push(
+      '【吟遊詩人カルロ】\n実は この歌、バルゴ本人が\n船出の 前夜に 独りごちていた 言葉を\n漁師が こっそり 聞いて 広めた ものなんです。\n誰かに 聞かせる つもりなど\nなかったでしょうにね。'
+    );
+    messages.push(
+      '【吟遊詩人カルロ】\nだから 尾ひれも 付いています。\n『素手で 大波を 割った』なんて 話も\nいつの間にか 広まって……。\nでも 一つだけ 誇張じゃない ことがある。\nあの人は 本当に、誰にも 頼らず\n独りで 立ち上がったんです。'
+    );
+  }
+  return messages;
+}
+
+function narrateEdenChild(): string[] {
+  const messages = ensureSQ09Started();
+  if (GameState.instance.flags.last_boss_defeated) {
+    messages.push('【少女シア】\nお空が ぱあっと 明るく なった！\nお父さんが いつも 言ってた\n「光の 勇者が 来る」って……！\nほんとに 来た！！');
+  } else {
+    messages.push('【少女シア】\nわたし エデンで 生まれたの。\nお城の 街 って どんなところ？\nお父さんは 「怖い 兵隊さんが いる」って。\nでも…いつか 行けるように なる って！');
+  }
+  return messages;
+}
+
+function narrateEdenRefugee(): string[] {
+  const messages = ensureSQ09Started();
+  if (GameState.instance.flags.last_boss_defeated) {
+    messages.push(
+      '【城下町の難民】\n……あの 城下町に\nまた 戻れる日が 来るとは……！\n10年間 逃げてばかりで 悔しかった。\nありがとう……本当に ありがとう……！！'
+    );
+  } else {
+    messages.push('【城下町の難民】\n10年前……王の 心が 閉ざされた 夜\nわたしは 城下町から 逃げてきました。\nあの夜の 兵士たちの 眼は……\n黒く 濁っていて とても 怖かった……。');
+    messages.push('【城下町の難民】\nでも 後で 気がついたんです。\nあの兵士たち……みんな 泣いていた。\n声に 出さずに……でも 確かに。\nきっと 呪われていて 苦しんでいたんでしょう……。');
+  }
+  return messages;
+}
+
+function narrateEdenInn(): string[] {
+  const state = GameState.instance;
+  const messages = ensureSQ09Started();
+  messages.push('【エデン 宿屋】\nここは 王の 澱みから 逃れた\n避難民たちの 宿です。\nごゆっくり お休みください。');
+  for (const m of state.party) {
+    m.hp = m.maxHp;
+    m.mp = m.maxMp;
+    m.isPoisoned = false;
+    m.tmpSleep = 0;
+    m.tmpBlind = 0;
+    m.tmpSilence = 0;
+  }
+  messages.push('ゆっくり 休んだ……\nHP・MPが 回復した！');
+  return messages;
+}
+
+// エデン道具屋(index.html 13079〜13099行)。世界樹の葉/魔法のせいすい/やくそう/
+// 毒消し草の4点を通常価格の1.5倍で販売する固定品揃えの店。
+export const EDEN_SHOP_ITEM_IDS = ['i05', 'i03', 'i01', 'i02'];
 
 // 偽王討伐編の町NPC3体(index.html 13103〜13143行付近)。マップ側への配置は
 // FieldScene側でflag_2nd_maou_cleared成立時に動的追加する
