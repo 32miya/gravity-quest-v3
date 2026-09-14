@@ -49,6 +49,9 @@ export class BootScene extends Phaser.Scene {
     this.load.image('npc_king', 'assets/images/npc_king.png');
     this.load.image('npc_innkeeper', 'assets/images/npc_innkeeper.png');
     this.load.image('npc_town_woman', 'assets/images/npc_town_woman.png');
+    // カジノのバニーガール(旧版のexternalImages['bunnyGirl']、実際に専用画像が
+    // 割り当てられていた)。取得・検証した上でローカル資産化した。
+    this.load.image('npc_casino_bunny', 'assets/images/npc_casino_bunny.png');
 
     // 旧版のwindow.MONSTER_DATABASE(33体)+特殊エンカウント専用モンスターを
     // 実機起動して取得し、画像はCDN/埋め込みBase64から一度取得してローカル保存した
