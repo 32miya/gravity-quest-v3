@@ -56,13 +56,19 @@ export class BootScene extends Phaser.Scene {
       this.load.image(id, `assets/monsters/${id}.png`);
     });
 
-    // ボスNPC(23件、src/data/bosses.ts参照)。実素材のある19件はpreloadし、
+    // ボスNPC(src/data/bosses.ts参照)。実素材のある大半はpreloadし、
     // 専用素材が存在しない4件(dc_warden_*)はcreate()で汎用シルエットを生成する。
+    // boss_secret_traveler(異世界の旅人)は旧版でもboss_trial_phantomの画像を
+    // 流用している(index.html該当のimgKey解決コードで確認済み)ため同様に扱う。
     const WARDEN_IDS = new Set(['boss_dc_warden_left', 'boss_dc_warden_right', 'boss_dc_warden_upper_l', 'boss_dc_warden_upper_r']);
     Object.keys(BOSSES).forEach((id) => {
-      if (!WARDEN_IDS.has(id)) this.load.image(id, `assets/bosses/${id}.png`);
+      if (WARDEN_IDS.has(id) || id === 'boss_secret_traveler') return;
+      this.load.image(id, `assets/bosses/${id}.png`);
     });
+    this.load.image('boss_secret_traveler', 'assets/bosses/boss_trial_phantom.png');
     this.load.image('boss_maou', 'assets/bosses/boss_maou.png');
+    this.load.image('boss_maou_final', 'assets/bosses/boss_maou.png');
+    this.load.image('boss_gura_final', 'assets/bosses/boss_maou.png');
     this.load.image('boss_sky', 'assets/bosses/boss_sky.png');
 
     // サブクエスト専用モンスター(src/data/subquests.ts参照)。

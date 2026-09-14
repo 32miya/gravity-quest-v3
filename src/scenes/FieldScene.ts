@@ -16,15 +16,20 @@ import { SPELLS } from '../data/spells';
 import { effectiveAtk, effectiveDef } from '../battle/stats';
 import { reqExpForLevel } from '../data/growth';
 import {
+  checkMemoryFlash,
   checkSQ10Unlock,
   handleStoryChest,
   handleStoryNpcTalk,
   isDynamicStoryNpc,
   isStoryChestNpc,
+  narrate2ndLoopTownNpc,
   narrateDarkGeneralGate,
   narrateDynamicStoryNpc,
+  narrateKing,
+  narrateSecretTraveler,
   SUBSTORIES,
 } from '../data/substories';
+import { getPostgameNpcs } from '../data/postgameNpcs';
 import { BET_OPTIONS, blackjackTotal, cardStr, evaluatePokerHand, handStr, newDeck } from '../data/casino';
 import type { Card } from '../data/casino';
 import { isSafeMapForWander, isWanderingNpc, randomWanderState, WANDER_CCW, WANDER_CW, WANDER_DIRS, WANDER_RADIUS } from '../data/npcWander';
@@ -133,6 +138,13 @@ export class FieldScene extends Phaser.Scene {
     }
     this.map = MapRegistry.get(state.currentMapId)!;
     state.currentMapId = this.map.id; // エイリアス解決後の正規IDに揃える
+    // 偽王討伐編クリア後に旧版が動的追加していた専用NPC(異世界の旅人/語り部の
+    // 老婦/予言の修道女)。マップ本体は不変のレジストリ参照のため、対象が
+    // あるときだけコピーして追加する(src/data/postgameNpcs.ts参照)。
+    const extraNpcs = getPostgameNpcs(this.map.id);
+    if (extraNpcs.length > 0) {
+      this.map = { ...this.map, npcs: [...this.map.npcs, ...extraNpcs] };
+    }
     AudioManager.playBgm(this, AudioManager.bgmKeyForMap(this.map.id));
     // レミト(ダンジョン脱出)の脱出先として、フィールドマップに来るたびに記録しておく
     // (旧版のpartyData.last_field_pos)。
@@ -215,6 +227,11 @@ export class FieldScene extends Phaser.Scene {
         else if (this.equipMenuOpen) this.closeEquipMenu();
       });
     }
+
+    // 偽王討伐編: 記憶回復パート。該当マップに初めて入場した際だけ回想を表示する
+    // (src/data/substories.tsのcheckMemoryFlash()参照)。
+    const memoryFlash = checkMemoryFlash(this.map.id);
+    if (memoryFlash) this.showPlainMessage(memoryFlash);
   }
 
   // 旧版のdrawProceduralTile()から移植したタイルチップを、1枚のTilemapLayerとして描画する。
@@ -468,6 +485,48 @@ export class FieldScene extends Phaser.Scene {
         this.scene.start('Battle', { monsterId: 'boss_dark_general', defeatKey: key });
       });
       return;
+    }
+    // 偽王討伐編: 城の王(状態によって初回謁見/進行ヒント/偽王正体明かし+
+    // 最終決戦/真エンディング後の再訪と全く別内容になるため専用分岐)。
+    if (target.id === 'npc_king') {
+      const result = narrateKing();
+      if (result.startFinalBattle) {
+        this.showPlainMessage(result.messages, () => {
+          AudioManager.stopBgm();
+          this.scene.start('Battle', { monsterId: 'boss_gura_final' });
+        });
+      } else {
+        this.showPlainMessage(result.messages);
+      }
+      return;
+    }
+    // 偽王討伐編: 異世界の旅人(sq_10)。
+    if (target.id === 'npc_sub_2ndloop') {
+      const gate = narrateSecretTraveler();
+      if (!gate.canFight) {
+        this.showPlainMessage(gate.messages);
+        return;
+      }
+      const key = this.npcKey(target);
+      this.showPlainMessage(gate.messages, () => {
+        this.openListMenu(['はい', 'いいえ'], (idx) => {
+          if (idx !== 0) {
+            this.showPlainMessage(['【異世界の旅人】\n準備ができたら また 来るがいい。\nわしは 逃げも 隠れも せぬ。']);
+            return;
+          }
+          this.scene.start('Battle', { monsterId: 'boss_secret_traveler', defeatKey: key });
+        });
+      });
+      return;
+    }
+    // 偽王討伐編: 各町の専用NPC。フラグ未成立時はnullを返すので通常の
+    // 静的会話(npcDialogue.ts)へフォールバックする。
+    if (target.id === 'npc_2nd_survivor' || target.id === 'npc_2nd_village_elder' || target.id === 'npc_2nd_oracle') {
+      const msgs = narrate2ndLoopTownNpc(target.id);
+      if (msgs) {
+        this.showPlainMessage(msgs);
+        return;
+      }
     }
     if (isChestNpc(target.id)) {
       this.openChest(target);

@@ -49,6 +49,9 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private defeatKey?: string;
+  // 勝利後に遷移する処理。通常はFieldへ戻るだけだが、偽王討伐編の連続ボス戦
+  // (boss_maou→boss_maou_final)ではここに次の戦闘への遷移を差し替える。
+  private nextScene: () => void = () => this.scene.start('Field');
   private onVictoryFlag?: string;
   private rewardItemId?: string;
   private rewardSpellName?: string;
@@ -156,15 +159,18 @@ export class BattleScene extends Phaser.Scene {
       });
     }
 
-    AudioManager.playBgm(this, this.defeatKey ? 'battle_boss' : 'battle_normal');
+    // 旧版はid/名前に「_final」等を含む最終決戦ボスのみ専用BGM(bgm_battle_final)を
+    // 鳴らす(index.html該当のfixedEnemies判定コードで確認済み)。
+    const isFinalBoss = this.monster.id === 'boss_maou_final' || this.monster.id === 'boss_gura_final';
+    AudioManager.playBgm(this, isFinalBoss ? 'battle_final' : this.defeatKey ? 'battle_boss' : 'battle_normal');
 
     this.updateHpDisplay();
     this.updatePartyStatus();
     this.log(`${this.monster.name}が あらわれた！`);
 
-    if (this.defeatKey) {
+    if (this.defeatKey || isFinalBoss) {
       // ボス戦のみ、旧版のplayBossEntranceEffect()(画面暗転→ボス名フラッシュ)を再現する。
-      this.playBossEntranceEffect(this.monster.id === 'boss_maou', () => this.startRound());
+      this.playBossEntranceEffect(this.monster.id === 'boss_maou' || isFinalBoss, () => this.startRound());
     } else {
       this.time.delayedCall(700, () => this.startRound());
     }
@@ -662,6 +668,59 @@ export class BattleScene extends Phaser.Scene {
     // src/data/substories.ts参照。
     messages.push(...handleBossVictorySQ(this.monster.id));
 
+    // 偽王討伐編(index.html 15167〜15218行/12356〜12419行付近を移植)。
+    // boss_maou(第1形態)撃破 → 中間演出 → boss_maou_final(第2形態)へ連続突入。
+    // boss_maou_final撃破 → 長文ナレーション → flag_2nd_maou_cleared成立 →
+    // 王城へ帰還(王に再度話しかけるとboss_gura_finalへ)。
+    // boss_gura_final撃破 → 真エンディング → last_boss_defeated成立 → 自由行動へ。
+    this.nextScene = () => this.scene.start('Field');
+    if (this.monster.id === 'boss_maou') {
+      messages.push(
+        '王の 面影は 崩れ落ちた……\nしかし……！',
+        '『……よくぞ ここまで 来た……\n境界の 使者よ……\n……だが……まだ 終わりでは ない……！！\nこれが わしの 抱え続けた\n澱みの 姿……直視するがいい……！』',
+        '面影の 奥から 黒い 靄が 溢れ出した……！\n十年分の 孤独と 恐れが\n形を 成していく……！！',
+        '【澱みの 化身】が 現れた！！\nこれが ボルド王の 心の 奥に\n巣食い続けてきた 恐れの 姿——\n分断そのものが 凝り固まった 姿……！！'
+      );
+      this.nextScene = () => this.scene.start('Battle', { monsterId: 'boss_maou_final' });
+    } else if (this.monster.id === 'boss_maou_final') {
+      messages.push(
+        '澱みの 化身は 断末魔のように 唸りを 上げながら\n崩れ 溶けていった……！！\nドロドロと 渦巻いていた 黒い 靄が、\nまるで 十年分の 悲鳴を 吐き出すように\nこの城 全体から 外へと 流れ出していく——！',
+        '（……聞こえる。\n声にならない 無数の 声が。\n『信じていたのに』『なぜ 見捨てた』\n『どうか もう一度……』——\n澱みに 溶け込んでいた 想いの ひとつひとつが、\n消える 間際に ほんの一瞬 響いた 気が した。）',
+        '（この 澱みは……\n王の 仕組みに 傷つけられ 消えていった 者たちの\n怒りと 悲しみだけでは なかった。\n誰よりも 深く、\n王自身の 十年分の 孤独が\n固まったものだったのだ。）',
+        '（英雄を 送り出し、裏切り、\n笑顔の 裏で 何人もの「希望」を 見殺しに してきた\nその 手は――\n本当は 誰よりも 震えていたのかも しれない。）',
+        '（澱みは 今、源へ 還っていく。\nこの 忌まわしい 力が 生まれた 場所――\nエニシア城、その ものへと……！）',
+        '（急がなければ。\nこの 澱みが 還り着く 先で、\nボルド王は――\nきっと 独り、うずくまっている。\n十年間 誰にも 助けを 求めず、\nただ 独りで。）',
+        'エニシア城に 帰還します。\n王様に 話しかけると 最終決戦です！'
+      );
+      state.flags.flag_2nd_maou_cleared = true;
+      state.flags.flag_king_ending_told = false;
+      this.nextScene = () => this.scene.start('Field', { mapId: 'map_castle_1f', x: 7, y: 13 });
+    } else if (this.monster.id === 'boss_gura_final') {
+      const heroName = this.party[0]?.name ?? '勇者';
+      const allNames = state.party.map((m) => m.name).join('、');
+      messages.push(
+        '【澱みの 化身】\n……なぜだ……！\nなぜ お前たちは まだ 剣を 収めない……！\nわしを 憎めば いいだろう……！\nわしを 恨んで……立ち去れば いいだろう……！！',
+        `【${heroName}】\n……恨みになど 来ていない。\n迎えに 来たんだ。\n十年間 独りで 抱え込んだ あなたを。`,
+        '……光が 広がっていく……。\n十年間 積み重ねてきた 恐れと 孤独が\n温かい 光に 溶かされていく……！',
+        '澱みの 化身は 静かに 崩れ、消えていった……！\n民の 考える力を 奪い\n諦めさせ 従わせてきた 仕組みが\n完全に 崩れた……！！\n王座には……独り、涙を 流す ボルド王の 姿が あった。',
+        '【ボルド王】\n……境界の 使者よ。\nよくぞ……ここまで 来てくれた。\nわしを……見捨てずに いてくれて。',
+        '【ボルド王】\n十年前……わしは 隣国を 信じ、手を 差し伸べた。\nそして 大切な 者を 喪った。\nその 痛みが 二度と 誰にも 及ばぬようにと……\n国境を 閉ざし、希望を 摘み取ることが\n「正しい 王」だと 信じ 疑わなかった。',
+        '【ボルド王】\nしかし お前たちが 証明してくれた……\n傷つくことを 恐れず、それでも 人を 信じる\n勇気こそが、本当の 強さなのだと。',
+        '【ボルド王】\n完璧な 世界は 来ない。\n混乱も 迷いも あるだろう。\nしかし それが 本物の 始まりじゃ……\n誇りを 持って……共に 歩もう……！',
+        '（どこからか 聞き覚えのある 声が 届く……）',
+        '【海賊王バルゴ】\nよう……やりやがったな。\n（荒っぽい 声だが 確かに 震えていた）\n俺みたいな 捨て駒でも……\n生き延びた 甲斐が あったってもんだ。',
+        '【大魔導士 ラムダス】\nふぉっふぉっ……お主らのような 者が\nこの 世に 現れるとは……。\n百年 生きてきた 甲斐が あったわい。',
+        '【アリア】\n……終わったんですね。\n本当に 終わった。\nこれから どうなるかは 分かりません。\nでも……きっと 大丈夫。\nあなたたちを ずっと 見ていたから そう 思えます。',
+        '────── 完璧な 世界では ない。\nまだ 泥だらけの、不自由な、本物の 世界。\nでも みんなが 自分の 足で\n一歩ずつ 歩み 始めた。',
+        `────── ${allNames}の 物語は\nここに 幕を 閉じる。\n彼らの 旅は えいえんに\nエニシアの 真の 歴史に 刻まれた ──────`,
+        '── 引き続き 自由に 冒険できます。\n各地を 巡りながら エニシア城へ。\n王様に 話しかけるとエピローグです！'
+      );
+      state.flags.last_boss_defeated = true;
+      state.flags.flag_king_ending_told = false;
+      AudioManager.playBgm(this, 'ending');
+      this.nextScene = () => this.scene.start('Field', { mapId: 'map_field_2_2', x: 22, y: 22 });
+    }
+
     this.updatePartyStatus();
     this.showVictorySequence(messages, 0);
   }
@@ -671,7 +730,7 @@ export class BattleScene extends Phaser.Scene {
     const isLast = index >= messages.length - 1;
     this.time.delayedCall(isLast ? 1600 : 1700, () => {
       if (isLast) {
-        this.scene.start('Field');
+        this.nextScene();
       } else {
         this.showVictorySequence(messages, index + 1);
       }

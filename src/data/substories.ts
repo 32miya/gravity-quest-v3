@@ -304,6 +304,8 @@ export function handleBossVictorySQ(monsterId: string): string[] {
       messages.push(...grantSQReward('sq_02'));
     }
     giveScale('dragon_scale_red', '洞窟の 深部に 赤く 輝く 鱗が 残されていた……\n赤竜の鱗 を てにいれた！', 2, messages);
+  } else if (monsterId === 'boss_maou_final') {
+    giveScale('dragon_scale_gold', '澱みの 化身の 残力が\n金色の 鱗に 変わった……\n金竜の鱗 を てにいれた！', 4, messages);
   } else if (monsterId === 'boss_pirate_king') {
     state.startSQ('sq_03');
   } else if (monsterId === 'boss_zarmo_lich') {
@@ -317,6 +319,16 @@ export function handleBossVictorySQ(monsterId: string): string[] {
   } else if (monsterId === 'boss_dark_general') {
     state.advanceSQ('sq_07', 4);
     messages.push(...grantSQReward('sq_07'));
+  } else if (monsterId === 'boss_secret_traveler') {
+    // 異世界の旅人撃破(index.html 13161〜13166行付近)。「星砕きの剣」は
+    // sq_06の報酬と同名だが、旧版でも別経路で同じアイテムを直接付与している。
+    messages.push('【異世界の旅人】\n……見事じゃ。\nこれほどの 強さ、わしも 久しぶりに 感じた。\nこれを 受け取れ——\n「アルテマソード」。\n次元をも 切り裂く 究極の 剣じゃ。');
+    const target = state.party.find((m) => m.inventory.length < 8) ?? state.party[0];
+    if (target.inventory.length < 8) target.inventory.push('w_star_sword');
+    else target.inventory[0] = 'w_star_sword';
+    messages.push('『星砕きの剣』を てにいれた！');
+    messages.push('【異世界の旅人】\n……一つだけ 言おう。\n王を 救っても 終わりでは ない。\n本当の 旅は そこから 始まる。\n「出来レース」の 後を\n自分の 足で 歩き続けるのが\n本当の 英雄じゃ。');
+    if (!state.isSQDone('sq_10')) messages.push(...grantSQReward('sq_10'));
   }
   checkSQ10Unlock();
   return messages;
@@ -655,4 +667,253 @@ export function handleStoryChest(chestId: string): StoryChestResult {
     return { messages, consumed: true };
   }
   return { messages: [], consumed: true };
+}
+
+// ═══════════════════ 偽王討伐編(真エンディング) ═══════════════════
+// 旧版のindex.html 12356〜13227行/15095〜15219行付近を移植したもの。
+// 城の王NPC(npc_king)の分岐は状態(flag_king_met/進行度/flag_2nd_maou_cleared/
+// last_boss_defeated/flag_king_ending_told)によって完全に別内容になるため、
+// 静的な会話データを介さずここで直接分岐する(npc_dragon_spirit等と同じ方針)。
+
+export interface KingInteractionResult {
+  messages: string[];
+  // trueの場合、FieldScene側はメッセージ表示後にscene.start('Battle',
+  // {monsterId:'boss_gura_final'})で真の最終決戦へ突入させる。
+  startFinalBattle?: boolean;
+}
+
+export function narrateKing(): KingInteractionResult {
+  const state = GameState.instance;
+  const heroName = state.party[0]?.name ?? '勇者';
+
+  // 偽王討伐編: 魔王城クリア後、城の王様に話しかける → 偽王正体明かし →
+  // グラ王最終形態(index.html 12356行付近)。
+  if (state.flags.flag_2nd_maou_cleared && !state.flags.last_boss_defeated) {
+    return {
+      startFinalBattle: true,
+      messages: [
+        '【ボルド王】\nよく……帰ってきたな……\n……なぜ 生きている？',
+        '【ボルド王】\nお前は 死ぬはずだった。\nレベル1の 未熟な 若造が\n試練の 洞窟で、海の嵐で、天空の 刃で——\nどれかで 命を 落とすのが\n「安全な 物語」だったはずだ……！！',
+        `【ボルド王】\n${heroName}よ……！\nなぜ 自分で 考えた？\nなぜ 仲間を 本音で 信じた？\nなぜ 諦めずに ここまで 歩いた？\nそんな 者を 見ていると……\nわしが 十年間 殺し続けてきた 「希望」を\n思い出して しまうではないか……！！`,
+        '【ボルド王】\nもう 十分だ……！ ここで 終わらせよう！！\n……これが わしの 抱え続けてきた\n澱みの 全てだ！！',
+      ],
+    };
+  }
+
+  // 真エンディング後(index.html 12422/13211行付近)。
+  if (state.flags.last_boss_defeated) {
+    const allNames = state.party.map((m) => m.name).join('、');
+    const messages = [
+      '【ボルド王】\n（玉座の 傍らで、静かに 目を 閉じている……\nふと その 瞳が 開いた……）',
+      '【ボルド王】\n境界の 使者よ……よく 戻った。\n世界は 再び 光を 取り戻した。\nこれからの 時代は……お前たちのものじゃ。',
+      `${allNames}よ！\nお前たちの 名は エニシアの 真の 歴史に\nえいえんに 刻まれるであろう！！`,
+    ];
+    if (!state.flags.flag_king_ending_told) {
+      state.flags.flag_king_ending_told = true;
+      messages.push(
+        '【ボルド王】\n（玉座の 傍らで、静かに 目を 閉じている……\nふと その 瞳が 開いた……）',
+        '【ボルド王】\n境界の 使者よ……よく 戻った。\n世界は 変わり始めた。\nまだ 混乱している 民も いるだろうが……\nそれが 本物の 歴史の 始まりじゃ。',
+        '【ボルド王】\nお前たちの 旅は 終わらない。\nこれからも 自分の 足で\n歩き続けるのじゃ……\n誇りを 持って。\n────── いつでも この城に 帰ってくるがよい。',
+        '『グラビティ クエスト』\n\nおわり\n\nプレイ ありがとうございました！'
+      );
+    }
+    return { messages };
+  }
+
+  // 初回謁見(index.html 13179行付近)。
+  if (!state.flags.flag_king_met) {
+    state.flags.flag_king_met = true;
+    state.gold += 400;
+    return {
+      messages: [
+        '【国王ボルド】\nおお……きたか。\nよくぞ 参った……\nお前のことは ずっと 注目しておったぞ。',
+        '【国王ボルド】\n今 この国には「光の 継承者」が 必要じゃ。\n星占い師が 言うのじゃよ——\n「まだ 若く、未熟な 者のみが\n東の 天空の 塔に 登り 光を 継ぐ」と。\nそれが お前だ。',
+        '【国王ボルド】\nわが 騎士団の 者たちは……\n老練すぎて「天空の 光」は 宿らない。\n（王の 瞳の 奥に 一瞬 冷たい 光が 走った 気がした）\n若い お前にしか できない 旅じゃ。',
+        '【国王ボルド】\nまずは 南西へ 向かえ。\n途中に ミーラ村という 村がある。\nそこで 英気を 養い\n更に 南の「試練の 洞窟」に 挑むのじゃ。\n……あとの ことは 旅の 途中で 分かるじゃろう。',
+        '【国王ボルド】\n勇者よ……\n……期待しておるぞ。',
+        '【国王ボルド】\nお前たちなら 必ず やり遂げてくれるじゃろう……\n（静かな 笑みが 浮かんだ。\nだが その 笑みは 何かが 違う 気がした）\nエニシア王国の 命運を お前たちに 託す！',
+        '【国王ボルド】\n旅立ちの 前に\nこの 城の 賢者たちに 話を 聞くがよい。\nまた この 城には 王家の 宝箱が 5つある。\n……お前たちには 取っておいたものじゃ。\n南の 廊下で 受け取っていけ。',
+        '【国王ボルド】\n200ゴールドを 進呈しよう。\n安いものじゃ……命の 代価にしては な。\n……行け！ 王国の 未来を 頼む！！',
+      ],
+    };
+  }
+
+  // 進行度別のヒント(index.html 13193〜13208行付近)。
+  if (state.flags.flag_mage_trial_cleared) {
+    return {
+      messages: [
+        '【国王ボルド】\n天空の力と 究極の魔法を 手に入れたか！\nよし……よし……ふふ……\nあとは 東の魔王城へ 乗り込むのみ！\n…………（決して 油断するな）。',
+      ],
+    };
+  }
+  if (state.flags.flag_weapon_forged) {
+    return {
+      messages: [
+        '【国王ボルド】\n伝説の剣を 手に入れたか！\nその剣は 伝説の 武具……\n頼もしいぞ、勇者よ。',
+        '【国王ボルド】\n次は 東の 極果ての 島に 住む\n大魔導士 ラムダスを 訪ねよ。\n究極の 魔法が 魔王城の 闇を 打ち破るはずじゃ。',
+      ],
+    };
+  }
+  if (state.flags.flag_tower_cleared) {
+    return {
+      messages: [
+        '【国王ボルド】\n天空の 塔を 制覇したか！\n光の 紋章が 完全に 目覚めた ことじゃろう。',
+        '【国王ボルド】\n次は 西の 大森林の 奥へ 向かえ。\nそこに 伝説の 鍛冶屋が 住んでおる。\n最強の 剣を 鍛えてもらえれば\n魔王との 戦いに 備えられるはずじゃ。',
+      ],
+    };
+  }
+  if (state.flags.flag_dharma_north_visited && state.flags.flag_dungeon_cleared) {
+    return {
+      messages: [
+        '【国王ボルド】\n洞窟も 転職も 済ませたか！\nよくやった……次は 船で 西へ 向かえ。\n伝説の 鍛冶屋が そなたたちの 到来を 待っておる。\n……（確かめるべきことが ある）。',
+      ],
+    };
+  }
+  if (state.flags.flag_dungeon_cleared) {
+    return {
+      messages: [
+        '【国王ボルド】\n試練の 洞窟を 制覇したか！\nよくやった……船を 手に入れたであろう。',
+        '【国王ボルド】\n出発の 前に……主大陸の 北西に\n古い ダーマ神殿が ある。\nそこで 転職を 済ませてから\n西の 海へ 乗り出せ。力が 増すはずじゃ。',
+      ],
+    };
+  }
+  return {
+    messages: [
+      '【国王ボルド】\n頼む……勇者よ。\nまずは 南西の 海岸を 歩き\nミーラ村で 休んでから\n試練の 洞窟を 制覇するのじゃ！',
+    ],
+  };
+}
+
+// 記憶回復パート(index.html _2ND_MEMORY_MAP、12258〜12289行付近を移植)。
+// flag_2nd_maou_cleared成立後、last_boss_defeatedになるまでの間、該当マップに
+// 最初に入場した際にだけ回想メッセージ(flash)を表示する。
+interface MemoryMapEntry {
+  flag: string;
+  flash: string;
+}
+
+const MEMORY_MAP: Record<string, MemoryMapEntry> = {
+  map_demon_castle_1f: {
+    flag: '2nd_mem_maou',
+    flash:
+      '（……！ この 漆黒の 城……！\nここで 戦った……！\nボルド王の 面影が……面影が\nわたしたちを 命がけで 逃がしてくれた……！）',
+  },
+  map_shrine_warp: {
+    flag: '2nd_mem_shrine',
+    flash:
+      '（……！ この 光……！\nここで 聞いた……\n「王は 独りで 何かを 抱えている」\nという 天空の 真実を……！）',
+  },
+  map_town_02: {
+    flag: '2nd_mem_village',
+    flash:
+      '（……！ 南西の 村！\nここの 人々を 助けた……海を 越えて……船で……！\nあの 試練の 洞窟で……船を 手に入れて……！）',
+  },
+  map_tower_1f: {
+    flag: '2nd_mem_tower',
+    flash:
+      '（……！！ 天空の 塔……！\nここで 白い 龍と 対峙した……！\n龍が 力を 授けてくれた……\n「王は 誰よりも 恐れている……もう一度、傷つくことを」……！！）',
+  },
+  map_dungeon_1f: {
+    flag: '2nd_mem_dungeon',
+    flash:
+      '（……！ 試練の 洞窟……！\n元・王宮騎士の 英霊……船を 授けてくれた……\nそして 警告していた……\n「城に いる 王の 瞳の 奥を よく 見ろ」と……！）',
+  },
+  map_town_01: {
+    flag: '2nd_mem_town',
+    flash:
+      '（……！！ 思い出した……！！\nここから 全てが 始まった……！！\nボルド王は 十年前、大切な 何かを 失い\n独りで 世界を 拒み続けてきた……！\n剣ではなく……もう一度手を 差し伸べなければ……！）',
+  },
+};
+
+// FieldSceneがマップ入場時に呼ぶ。まだ見ていない回想があればそのメッセージを
+// 返し、フラグを立てる(旧版と同じく1マップにつき1回きり)。
+export function checkMemoryFlash(mapId: string): string[] | null {
+  const state = GameState.instance;
+  if (!state.flags.flag_2nd_maou_cleared || state.flags.last_boss_defeated) return null;
+  const entry = MEMORY_MAP[mapId];
+  if (!entry || state.flags[entry.flag]) return null;
+  state.flags[entry.flag] = true;
+  return [entry.flash];
+}
+
+// 偽王討伐編の町NPC3体(index.html 13103〜13143行付近)。マップ側への配置は
+// FieldScene側でflag_2nd_maou_cleared成立時に動的追加する
+// (旧版の_placeNpc()呼び出しを移植、実座標はsrc/data/postgameNpcs.ts参照)。
+export function narrate2ndLoopTownNpc(id: string): string[] | null {
+  const state = GameState.instance;
+  if (state.flags.last_boss_defeated) {
+    if (id === 'npc_2nd_survivor') {
+      return ['【退役騎士ガリード】\n城の 仲間たちが 解放された……！\n10年……10年だ……！\nやっと 本当の 騎士道に\n戻れる……！！'];
+    }
+    if (id === 'npc_2nd_village_elder') {
+      return ['【語り部の老婦】\n百年と 10年の 歴史が 今 動いた……！\n本物の 王様の 魂が 安らかに 眠れる……。\nありがとう……ありがとう！！'];
+    }
+    if (id === 'npc_2nd_oracle') {
+      return ['【予言の修道女】\n予言が 成就しました……！\nこれからは 平和の 祈りを\n捧げる 事ができます……。\nありがとうございます！！'];
+    }
+    return null;
+  }
+  if (!state.flags.flag_2nd_maou_cleared) return null;
+  if (id === 'npc_2nd_survivor') {
+    if (state.flags['2nd_mem_town']) {
+      return ['【退役騎士ガリード】\n……記憶が 戻ってきたか。\nそうだ……あの 城には\n本物の 聖王の 魂が 眠っている。\nお前たちなら……必ず できる！'];
+    }
+    return [
+      '【退役騎士ガリード】\nわしは 10年前 城の 近衛騎士だった。\n王の 心を 覆う「澱み」が\n城中に 広がってきた 瞬間……\n辛うじて 城を 脱出した。\n仲間たちは……全員 囚われてしまった。',
+      '【退役騎士ガリード】\nお前たちを 見ていると\n10年前の 英雄の 話を 思い出す……。\n「ふっかつのじゅもん」の 力で\n来た 者たちか？ ならば……頼む！！',
+    ];
+  }
+  if (id === 'npc_2nd_village_elder') {
+    if (state.flags['2nd_mem_village']) {
+      return ['【語り部の老婦】\nそう……それが 本当の 歴史じゃ。\nこの村は ずっと 知っておった。\n「いつか 英雄が 時を 越えてくる」と。\nお前たちが その人たちじゃ！'];
+    }
+    return [
+      '【語り部の老婦】\nこの村には 百年前から\n語り継がれている 話がある。\n「本物の 王は 肉体を 奪われ\n百年 泣き続けた」という 話じゃ。',
+      '【語り部の老婦】\n10年前……王が 国境を 固く 閉ざした 時\nこの村の 者たちは 皆 言うた……\n「何かが あったに 違いない」と。\nお前たちが 真実を 届けてくれ！',
+    ];
+  }
+  if (id === 'npc_2nd_oracle') {
+    if (state.flags['2nd_mem_dungeon']) {
+      return ['【予言の修道女】\n……神様の 啓示が 届きました。\n「試練を 越えた 者のみが\n百年の 呪縛を 断ち切れる」と。\n洞窟の 記憶は 取り戻しましたか？'];
+    }
+    return [
+      '【予言の修道女】\nここ ダーマの 神殿では\n10年間 毎日 祈り続けました。\n「偽りの 王から 世界を 救う 者よ\n早く 来てくれ」と……。',
+      '【予言の修道女】\nその 祈りが 届いた……！\nお前たちが 時を 越えて 来た 英雄ですね？\n転職の 力を 存分に 使い\n世界を 救ってください！',
+    ];
+  }
+  return null;
+}
+
+// 異世界の旅人(npc_sub_2ndloop、sq_10のボス戦)。index.html 13146〜13174行付近。
+// 戦闘自体はFieldScene側でscene.start('Battle', {monsterId:'boss_secret_traveler'})
+// を呼ぶ(勝利後の処理はhandleBossVictorySQ()に集約)。
+export interface SecretTravelerResult {
+  messages: string[];
+  canFight: boolean;
+}
+
+export function narrateSecretTraveler(): SecretTravelerResult {
+  const state = GameState.instance;
+  if (state.flags.flag_beaten_secret_boss) {
+    return {
+      canFight: false,
+      messages: [
+        '【異世界の旅人】\n……王を 救ったか。\n君たちは 出来レースを 生き抜いて\n本物の 絆を 証明した。\nバルゴも ラムダスも きっと 喜んでいるじゃろう。\n自分の 足で 歩き続けるのじゃ！',
+      ],
+    };
+  }
+  if (state.getSQ('sq_10') === 3) {
+    // 「旅人の 目撃情報を 全て 集めた（3/3）」の台帳記録は
+    // checkSQ10Unlock()到達後の実際の目撃談カウントが未実装のため、
+    // ここでは実データのメッセージのみ表示する(進行度自体は変えない)。
+  }
+  return {
+    canFight: true,
+    messages: [
+      '【異世界の旅人】\n……来たか。\nわしは 別の 世界から ここに 流れ着いた 旅人だ。\n各地の 噂を 辿って わしを 見つけられたか。\n大した 執念じゃ。',
+      '【異世界の旅人】\nその 仕組みは もう 知っておろう。\nわしが 見てきたのは その 先じゃ——\n仕組みに 気づいた 英雄の 末路は\n世界ごとに 違った。\n黙って 従った 者、自ら 王に なった 者、\nそして 全てを 壊して 歩き出した 者……\n君たちが どの 道を 選ぶか、\nそれを この 目で 見届けたい。',
+      '【異世界の旅人】\nだが この 世界には 違うものが あった。\n使い捨てられながら 生き延びた 者たちが\n次の 世代に 真実を 伝えていた。\nバルゴも ラムダスも そうだ。\n君たちを ここまで 導いたのは\nその 連鎖じゃ。',
+      '【異世界の旅人】\nわしは その 強さを 確かめに 来た。\n六つの 物語を 歩んだ 者だけが\nわしを 見つけられる……\nそれを 証明した 君たちの 覚悟\n最後に 試させてもらおう！',
+    ],
+  };
 }

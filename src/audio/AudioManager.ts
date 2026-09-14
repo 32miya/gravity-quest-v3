@@ -19,7 +19,9 @@ const BGM_FILES: Record<string, string> = {
   field_late: 'bgm_field_late.mp3',
   battle_normal: 'bgm_battle_normal.mp3',
   battle_boss: 'bgm_battle_boss.mp3',
+  battle_final: 'bgm_battle_final.mp3',
   game_over: 'bgm_game_over.mp3',
+  ending: 'bgm_ending.mp3',
 };
 
 export const SE_FILES: Record<string, string> = {
