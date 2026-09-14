@@ -878,7 +878,10 @@ export class BattleScene extends Phaser.Scene {
       );
       state.flags.flag_2nd_maou_cleared = true;
       state.flags.flag_king_ending_told = false;
-      this.nextScene = () => this.scene.start('Field', { mapId: 'map_castle_1f', x: 7, y: 13 });
+      // 訂正: 町から実際に接続されているエニシア城はmap_castle_01(王のNPC idは
+      // npc_gramnia_king)。map_castle_1fは町からの経路が存在しない孤立マップ
+      // だったため、実際に到達できるこちらへ帰還させる。
+      this.nextScene = () => this.scene.start('Field', { mapId: 'map_castle_01', x: 12, y: 14 });
     } else if (this.monster.id === 'boss_gura_final') {
       const heroName = this.party[0]?.name ?? '勇者';
       const allNames = state.party.map((m) => m.name).join('、');

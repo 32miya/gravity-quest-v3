@@ -584,7 +584,12 @@ export class FieldScene extends Phaser.Scene {
     }
     // 偽王討伐編: 城の王(状態によって初回謁見/進行ヒント/偽王正体明かし+
     // 最終決戦/真エンディング後の再訪と全く別内容になるため専用分岐)。
-    if (target.id === 'npc_king') {
+    // 訂正: 実際にプレイヤーが到達できるエニシア城は町から接続された
+    // map_castle_01で、そこに実在する王のNPC idはnpc_gramnia_king(表示名
+    // 「国王ボルド」)だった。map_castle_1fは町からの経路が一切存在しない
+    // 孤立マップで、そこにある'npc_king'は実際には到達不能だったため、
+    // 両方のidに反応するようにしておく。
+    if (target.id === 'npc_king' || target.id === 'npc_gramnia_king') {
       const result = narrateKing();
       if (result.startFinalBattle) {
         this.showPlainMessage(result.messages, () => {

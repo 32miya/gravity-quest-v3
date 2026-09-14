@@ -278,18 +278,30 @@ function makePillarTexture(scene: Phaser.Scene, key: string): void {
   g.destroy();
 }
 
+// 単体の庭木(タイル17)。旧版は本来これを専用画像(externalImages['tree'])で
+// 描く設計だったが、そのURLがコード上どこにも代入されておらず実際には
+// 常に未読込のまま終わる死んだ経路だった。そのため見た目は本物のデータに
+// 基づかない。ただし隣接する草地タイル(11)と地の色が食い違うと、タイルの
+// 四角い境界が緑の縁取りのように目立ってしまう実害があったため、草地
+// テクスチャ(makeGrassTexture)と同じ色調を下地にして境界を目立たなくし、
+// 樹冠もタイルいっぱいに大きく描いて縁の露出を減らす。
 function makeTreeTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
   const g = scene.add.graphics();
-  g.fillStyle(0x3c8028, 1);
+  const shades = ['#50b830', '#5ccc3c', '#58c434'];
+  g.fillStyle(Phaser.Display.Color.HexStringToColor(shades[Math.floor(rnd() * shades.length)]).color, 1);
   g.fillRect(0, 0, T, T);
-  g.fillStyle(0x000000, 0.25);
-  g.fillCircle(T / 2 + 2, T * 0.6 + 2, T * 0.34);
+  g.fillStyle(0x0a5000, 0.35);
+  for (let i = 0; i < 10; i++) g.fillRect(Math.floor(rnd() * T), Math.floor(rnd() * T), 1, 1);
+  g.fillStyle(0x000000, 0.22);
+  g.fillCircle(T / 2 + 2, T * 0.58 + 2, T * 0.46);
   g.fillStyle(0x4a2a08, 1);
   g.fillRect(T / 2 - 2, T * 0.6, 4, T * 0.35);
+  g.fillStyle(0x155208, 1);
+  g.fillCircle(T / 2, T * 0.46, T * 0.46);
   g.fillStyle(0x1e6a0c, 1);
-  g.fillCircle(T / 2, T * 0.42, T * 0.33);
+  g.fillCircle(T / 2 - 1, T * 0.4, T * 0.38);
   g.fillStyle(0x287a12, 1);
-  g.fillCircle(T / 2 - 3 + rnd() * 2, T * 0.36, T * 0.24);
+  g.fillCircle(T / 2 - 3 + rnd() * 2, T * 0.34, T * 0.26);
   g.generateTexture(key, T, T);
   g.destroy();
 }

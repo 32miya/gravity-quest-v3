@@ -959,7 +959,10 @@ function countRemainingGuards(): number {
   const state = GameState.instance;
   const guardIds = ['guard', 'soldier', 'knight', 'veteran', 'npc_story_citizen'];
   let count = 0;
-  for (const mapId of ['map_town_01', 'map_castle_1f']) {
+  // 訂正: 町から実際に接続されているエニシア城はmap_castle_01。map_castle_1fは
+  // 町からの経路が存在しない孤立マップだったため、実在の兵士NPCを数えられて
+  // いなかった。
+  for (const mapId of ['map_town_01', 'map_castle_01']) {
     const npcs = MapRegistry.get(mapId)?.npcs ?? [];
     for (const n of npcs) {
       if (!guardIds.some((g) => n.id.includes(g))) continue;
