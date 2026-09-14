@@ -1,5 +1,6 @@
 import { ITEMS } from './items';
 import { GameState } from '../state/GameState';
+import type { PartyMember } from './types';
 
 export interface SubstoryDef {
   id: string;
@@ -597,7 +598,77 @@ export function narrateDarkGeneralGate(): { canFight: boolean; messages: string[
   };
 }
 
-const DYNAMIC_STORY_NPC_IDS = new Set(['npc_dragon_spirit', 'npc_story_hermit', 'npc_story_advisor', 'npc_dharma_monk_l', 'npc_dharma_monk_r']);
+// 旧版のnpc_sub_smith(伝説の鍛冶屋)分岐を移植したもの(index.html 12531行付近)。
+// sq_05(いんせきのかけら→メタルキングの鎧)とsq_06/flag_weapon_forged
+// (ほしのカケラ→星砕きの剣)の両方に関わる、条件分岐の多いNPC。
+function narrateSubSmith(): string[] {
+  const state = GameState.instance;
+
+  // いんせきのかけらを持っていればメタルキングの鎧を打つ(sq_05進行中のみ)。
+  let fragOwner: PartyMember | undefined;
+  for (const m of state.party) {
+    if (m.inventory.includes('meteorite_fragment')) {
+      fragOwner = m;
+      break;
+    }
+  }
+  if (fragOwner && state.getSQ('sq_05') >= 1 && !state.isSQDone('sq_05')) {
+    fragOwner.inventory.splice(fragOwner.inventory.indexOf('meteorite_fragment'), 1);
+    const target = state.party.find((m) => m.inventory.length < 8 && m.hp > 0) ?? state.party.find((m) => m.inventory.length < 8) ?? state.party[0];
+    if (target.inventory.length < 8) target.inventory.push('a26');
+    const messages = [
+      '【伝説の鍛冶屋】\nなんじゃ これは……！\nいんせきのかけら！！\nこれほどの 素材は 長年 夢に みておったわ！\nこれで 究極の 鎧を 打てるぞ……！',
+      'カン！ コン！ カン！\nカーン！！……',
+      'メタルキングの鎧 を てにいれた！\n（ふしぎな台帳が 更新された）',
+    ];
+    messages.push(...grantSQReward('sq_05'));
+    return messages;
+  }
+
+  if (state.flags.flag_weapon_forged) {
+    const messages = [
+      state.flags.flag_2nd_maou_cleared
+        ? '【伝説の鍛冶屋】\nその 剣なら 偽の王の 闇の 衣を 剥げる……！\n必ずや 世界に 真の 光を 取り戻してくれ！'
+        : '【伝説の鍛冶屋】\nよくきたな！\nお前の 武器は すでに 最高だ！',
+    ];
+    if (state.isSQDone('sq_05')) messages.push('【伝説の鍛冶屋】\nメタルキングの 鎧は\nうまく 役立てて おるかの？');
+    return messages;
+  }
+
+  let fragIdx = -1;
+  const starFragOwner = state.party.find((m) => (fragIdx = m.inventory.indexOf('i_star_frag')) !== -1);
+  if (starFragOwner) {
+    starFragOwner.inventory.splice(fragIdx, 1);
+    const target = state.party[0];
+    if (target.inventory.length < 8) target.inventory.push('w_star_sword');
+    else target.inventory[0] = 'w_star_sword';
+    state.flags.flag_weapon_forged = true;
+    return [
+      '【伝説の鍛冶屋】\nおお！ それは 『ほしのカケラ』！！\nよし、約束通り お前の武器を\n最強に 鍛え直してやろう！',
+      'カン！ コン！ カン！……',
+      '最強の武器『星砕きの剣』を\nてにいれた！',
+    ];
+  }
+
+  const messages = [
+    state.flags.flag_2nd_maou_cleared
+      ? '【伝説の鍛冶屋】\nわしは 伝説の鍛冶屋だ。\n北の山岳地帯に おちている\n『ほしのカケラ』を 持ってきてくれ。\nあの 偽の王が 張っている 闇の 結界を\n剥ぎ取れる 唯一の 剣を 打ってみせよう……！'
+      : '【伝説の鍛冶屋】\nわしは 伝説の鍛冶屋だ。\n北の山岳地帯に おちている\n『ほしのカケラ』が あれば\nお前の武器を 鍛え直してやれるのだがな……',
+  ];
+  if (state.getSQ('sq_05') === 1 && !state.isSQDone('sq_05')) {
+    messages.push('【伝説の鍛冶屋】\nそうじゃ……もうひとつ 夢がある。\nはぐれメタル系の まものが 持つ\nいんせきのかけら を 手に入れられれば\n究極の 鎧を 打てるのじゃが……');
+  }
+  return messages;
+}
+
+const DYNAMIC_STORY_NPC_IDS = new Set([
+  'npc_dragon_spirit',
+  'npc_story_hermit',
+  'npc_story_advisor',
+  'npc_dharma_monk_l',
+  'npc_dharma_monk_r',
+  'npc_sub_smith',
+]);
 
 export function isDynamicStoryNpc(id: string): boolean {
   return DYNAMIC_STORY_NPC_IDS.has(id);
@@ -608,6 +679,7 @@ export function narrateDynamicStoryNpc(id: string): string[] {
   if (id === 'npc_story_hermit') return narrateStoryHermit();
   if (id === 'npc_story_advisor') return narrateStoryAdvisor();
   if (id === 'npc_dharma_monk_l' || id === 'npc_dharma_monk_r') return narrateDharmaMonk(id);
+  if (id === 'npc_sub_smith') return narrateSubSmith();
   return [];
 }
 
