@@ -9,6 +9,8 @@ import { mostInjuredAlly, deadAlly } from '../battle/stats';
 import { applyLevelUps } from '../battle/leveling';
 import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, getPhysicalReflectPct } from '../battle/combat';
 import { handleBossVictorySQ } from '../data/substories';
+import { decideAutoAction, STRATEGY_NAMES, STRATEGY_ORDER } from '../battle/autoBattle';
+import type { AutoStrategy } from '../battle/autoBattle';
 import { AudioManager } from '../audio/AudioManager';
 import type { MonsterDef, PartyMember } from '../data/types';
 
@@ -37,6 +39,7 @@ export class BattleScene extends Phaser.Scene {
   private menuOptions: MenuOption[] = [];
   private cursorIndex = 0;
   private busy = false;
+  private autoStrategy: AutoStrategy | null = null;
 
   private turnOrder: PartyMember[] = [];
   private turnIndex = 0;
@@ -90,6 +93,7 @@ export class BattleScene extends Phaser.Scene {
     this.cursorIndex = 0;
     this.turnIndex = 0;
     this.turnOrder = [];
+    this.autoStrategy = null;
     this.monsterTmpAtk = 0;
     this.monsterTmpAtkTurns = 0;
     this.monsterTmpDef = 0;
@@ -142,6 +146,14 @@ export class BattleScene extends Phaser.Scene {
       keyboard.on('keydown-DOWN', () => this.moveCursor(1));
       keyboard.on('keydown-ENTER', () => this.confirmMenu());
       keyboard.on('keydown-SPACE', () => this.confirmMenu());
+      // 旧版の「Bボタンでさくせんを解除」を移植。次の行動決定タイミングから
+      // 手動選択に戻る(進行中の行動そのものは中断しない)。
+      keyboard.on('keydown-ESC', () => {
+        if (this.autoStrategy) {
+          this.autoStrategy = null;
+          this.log('さくせんを かいじょした！');
+        }
+      });
     }
 
     AudioManager.playBgm(this, this.defeatKey ? 'battle_boss' : 'battle_normal');
@@ -257,8 +269,21 @@ export class BattleScene extends Phaser.Scene {
       this.promptNextActor();
       return;
     }
+    if (this.autoStrategy) {
+      // 旧版のさくせん(オート戦闘)。設定中は「どうする？」の手動選択を挟まず
+      // 即座にAIの行動を実行する。
+      this.executeAutoAction(actor);
+      return;
+    }
     this.log(`${actor.name}は どうする？`);
     this.showMainMenu(actor);
+  }
+
+  private executeAutoAction(actor: PartyMember): void {
+    const action = decideAutoAction(actor, this.autoStrategy!, this.party);
+    if (action.type === 'attack') this.commandAttack(actor);
+    else if (action.type === 'spell') this.castSpell(actor, action.spellId);
+    else this.useItem(actor, action.itemIndex);
   }
 
   // ── メニュー表示(共通) ──────────────────────────────────────────
@@ -308,11 +333,27 @@ export class BattleScene extends Phaser.Scene {
   // ── メインコマンド ──────────────────────────────────────────────
   private showMainMenu(actor: PartyMember): void {
     this.setMenu([
+      { label: 'さくせん', action: () => this.showStrategyMenu(actor) },
       { label: 'たたかう', action: () => this.commandAttack(actor) },
       { label: 'まほう', action: () => this.showSpellMenu(actor) },
       { label: 'どうぐ', action: () => this.showItemMenu(actor) },
       { label: 'にげる', action: () => this.commandFlee() },
     ]);
+  }
+
+  // 旧版の「さくせん」コマンド(4つの戦略から選ぶとその後は全員がオートで戦う)を移植。
+  private showStrategyMenu(actor: PartyMember): void {
+    this.setMenu(
+      STRATEGY_ORDER.map((key) => ({
+        label: STRATEGY_NAMES[key],
+        action: () => {
+          this.clearMenu();
+          this.autoStrategy = key;
+          this.log(`さくせんを 「${STRATEGY_NAMES[key]}」に せっていした！\nなかま ぜんいんが オートで たたかう！\n（ESCキーで このターンの あと かいじょできる）`);
+          this.time.delayedCall(1200, () => this.executeAutoAction(actor));
+        },
+      }))
+    );
   }
 
   private showSpellMenu(actor: PartyMember): void {
