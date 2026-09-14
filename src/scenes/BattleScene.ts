@@ -11,8 +11,8 @@ import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, ge
 import { handleBossVictorySQ } from '../data/substories';
 import { decideAutoAction, STRATEGY_NAMES, STRATEGY_ORDER } from '../battle/autoBattle';
 import type { AutoStrategy } from '../battle/autoBattle';
-import { AudioManager } from '../audio/AudioManager';
-import type { MonsterDef, PartyMember } from '../data/types';
+import { AudioManager, spellCastSeKey } from '../audio/AudioManager';
+import type { MonsterDef, PartyMember, SpellDef } from '../data/types';
 
 interface MenuOption {
   label: string;
@@ -517,6 +517,13 @@ export class BattleScene extends Phaser.Scene {
     this.time.delayedCall(800, () => this.afterActorTurn());
   }
 
+  // 呪文の属性/種別/強さに応じたSEを選ぶ(旧版index.html 2632〜2645行を
+  // src/audio/AudioManager.tsのspellCastSeKey()へ移植したもの)。
+  private playSpellCastSe(spell: SpellDef): void {
+    const key = spellCastSeKey(spell) ?? 'magic_cast';
+    AudioManager.playSe(this, key);
+  }
+
   private castSpell(actor: PartyMember, spellId: string): void {
     const spell = SPELLS[spellId];
     this.clearMenu();
@@ -528,9 +535,9 @@ export class BattleScene extends Phaser.Scene {
       return;
     }
     actor.mp -= spell.mp;
+    this.playSpellCastSe(spell);
 
     if (spell.type === 'attack') {
-      AudioManager.playSe(this, 'magic_cast');
       const result = calculateSpellDamage(spell.value, spell.element, this.monster);
       if (result.immune) {
         this.log(`${actor.name}は ${spell.name}を となえた！\n${this.monster.name}には まほうが ぜんぜん きかない！`);
@@ -544,7 +551,6 @@ export class BattleScene extends Phaser.Scene {
         this.punchMonster();
       }
     } else if (spell.type === 'heal') {
-      AudioManager.playSe(this, 'magic_heal');
       if (spellId === 'zaorn') {
         const target = deadAlly(this.party);
         if (target) {
@@ -575,7 +581,6 @@ export class BattleScene extends Phaser.Scene {
       // support(バフ/デバフ)。旧版のtmpAtk/tmpDef(符号のみが判定に使われ、
       // 正なら1.5倍・負なら0.5倍)とその残りターン数(3〜5ターン、ここでは3固定に
       // 簡略化)を移植したもの。
-      AudioManager.playSe(this, 'magic_cast');
       const turns = 3;
       if (spell.id === 'skala') {
         actor.tmpDef = spell.value || 20;
@@ -621,8 +626,9 @@ export class BattleScene extends Phaser.Scene {
         this.log(`${actor.name}は ${item.name}を つかった！`);
       }
     } else if (item?.effect === 'cure_poison') {
-      // 旧版index.html 17701行付近と同じ文言(毒消し草等)。
-      AudioManager.playSe(this, 'heal');
+      // 旧版index.html 17701行付近と同じ文言(毒消し草等)。SEは通常の回復とは
+      // 別の専用音(status_cure)を鳴らす(index.html 16032〜16033行付近)。
+      AudioManager.playSe(this, 'status_cure');
       const target = this.party.find((m) => m.hp > 0 && m.isPoisoned) ?? actor;
       target.isPoisoned = false;
       this.log(`${actor.name}は ${item.name}を つかった！\n${target.name}の どくが きえた！`);

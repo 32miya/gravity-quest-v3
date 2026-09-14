@@ -36,7 +36,58 @@ export const SE_FILES: Record<string, string> = {
   inn: 'se_inn.mp3',
   church: 'se_church.mp3',
   poison: 'se_poison.mp3',
+  // 旧版のSOUND_DATABASE.se(index.html 714〜747行)には実在するが、
+  // これまでのセッションでは未移植だった20件。呪文詠唱時の属性別SE選択
+  // (index.html 2632〜2645行のupdateMagicEffect相当)・メニュー/台帳を
+  // 開いた時の効果音・状態異常治療アイテムの専用音として使用する。
+  menu_open: 'se_menu_open.mp3',
+  window_open: 'se_window_open.mp3',
+  magic_fire: 'se_magic_fire.mp3',
+  magic_ice_1: 'se_magic_ice_1.mp3',
+  magic_ice_2: 'se_magic_ice_2.mp3',
+  magic_ice_3: 'se_magic_ice_3.mp3',
+  magic_lightning_1: 'se_magic_lightning_1.mp3',
+  magic_lightning_2: 'se_magic_lightning_2.mp3',
+  magic_lightning_3: 'se_magic_lightning_3.mp3',
+  magic_lightning_4: 'se_magic_lightning_4.mp3',
+  magic_dark: 'se_magic_dark.mp3',
+  magic_holy: 'se_magic_holy.mp3',
+  magic_wind: 'se_magic_wind.mp3',
+  magic_explosion: 'se_magic_explosion.mp3',
+  magic_heal_1: 'se_magic_heal_1.mp3',
+  magic_heal_3: 'se_magic_heal_3.mp3',
+  status_cure: 'se_status_cure.mp3',
+  magic_reflect: 'se_magic_reflect.mp3',
+  hp_drain: 'se_hp_drain.mp3',
+  buff: 'se_buff.mp3',
 };
+
+// 呪文詠唱時の属性別SE選択(index.html 2632〜2645行を移植)。
+// tier(1〜4、強さの目安)によって同系統内で異なる音を鳴らす呪文がある
+// (氷/雷/回復)。旧版のtier判定式(value/mp/id末尾の正規表現)もそのまま移植。
+function spellTier(spell: { id: string; mp: number; value: number }): number {
+  const { id, mp, value } = spell;
+  if (value >= 200 || mp >= 28 || /zun$|zoma$|mahyado|gon$|kuro$|naz$|zaorn$|deinn$|min$|ultima/.test(id)) return 4;
+  if (value >= 100 || mp >= 16 || /ra$|zon$|behoma$|behoima$|begirama$/.test(id)) return 3;
+  if (value >= 40 || mp >= 7 || /mi$|ma$|daruko|darko|behoimi$|imi$/.test(id)) return 2;
+  return 1;
+}
+
+export function spellCastSeKey(spell: { id: string; type: string; target: string; element: string; mp: number; value: number }): string | null {
+  const { id, type, target, element } = spell;
+  const tier = spellTier(spell);
+  if (element === 'fire' || id.includes('mera')) return 'magic_fire';
+  if (element === 'ice' || id.includes('hya')) return `magic_ice_${Math.min(3, tier)}`;
+  if (element === 'lightning' || id.includes('gira') || id.includes('begi')) return `magic_lightning_${tier}`;
+  if (element === 'wind' || id.includes('bagi')) return 'magic_wind';
+  if (id.includes('io') || element === 'explosion') return 'magic_explosion';
+  if (id.includes('doru') || id.includes('dol') || element === 'dark') return 'magic_dark';
+  if (type === 'heal' || /hoi|beho|zaorn|kiari|shana/.test(id) || (id.includes('zao') && !id.includes('zaorn'))) return `magic_heal_${Math.min(3, tier)}`;
+  if (element === 'light' && type === 'attack') return 'magic_holy';
+  if (type === 'support' && (target === 'ally' || target === 'allies')) return 'buff';
+  if (type === 'attack' || type === 'support') return 'magic_cast';
+  return null;
+}
 
 class AudioManagerImpl {
   private currentBgmKey: string | null = null;

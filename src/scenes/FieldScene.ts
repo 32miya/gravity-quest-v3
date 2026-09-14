@@ -1410,7 +1410,7 @@ export class FieldScene extends Phaser.Scene {
   // マジックBOX(所持品の外部保管庫)は今回のスコープ外。
   private toggleFieldMenu(): void {
     if (this.messageBox || this.inShop || this.equipMenuOpen || this.isMoving || this.listMenuOpen) return;
-    AudioManager.playSe(this, 'decision');
+    AudioManager.playSe(this, 'menu_open');
     this.openListMenu(['じゅもん', 'どうぐ', 'つよさ', 'そうび', 'ちず', '台帳', 'やめる'], (idx) => {
       if (idx === 0) this.openFieldSpellMenu();
       else if (idx === 1) this.openFieldItemMenu();
@@ -1481,6 +1481,7 @@ export class FieldScene extends Phaser.Scene {
   // 一覧表示する(未着手は「？？？？？？？？」で伏せる)。選択肢はなく、
   // Enterで閉じるだけの一覧専用UI。
   private openSubstoryLedger(): void {
+    AudioManager.playSe(this, 'window_open');
     const state = GameState.instance;
     const lines = SUBSTORIES.map((sq) => {
       const lv = state.getSQ(sq.id);
@@ -1761,14 +1762,23 @@ export class FieldScene extends Phaser.Scene {
         return;
       }
       owner.inventory.splice(itemIndex, 1);
-      AudioManager.playSe(this, 'heal');
-      if (item.effect === 'cure_poison' || item.effect === 'cure_paralyze') {
-        this.showPlainMessage([`${target.name}に つかった！\nしかし とくに いじょうは なかった。`]);
+      // 毒消し/マヒ治療系は通常の回復とは別の専用音(status_cure)を鳴らす
+      // (index.html 16032〜16039行付近)。
+      if (item.effect === 'cure_poison') {
+        AudioManager.playSe(this, 'status_cure');
+        target.isPoisoned = false;
+        this.showPlainMessage([`${target.name}の どくが きえた！`]);
+      } else if (item.effect === 'cure_paralyze') {
+        AudioManager.playSe(this, 'status_cure');
+        target.tmpSleep = 0;
+        this.showPlainMessage([`${target.name}の マヒが なおった！`]);
       } else if (item.effect === 'mp_recovery') {
+        AudioManager.playSe(this, 'heal');
         const mv = item.value ?? 15;
         target.mp = Math.min(target.maxMp, target.mp + mv);
         this.showPlainMessage([`${target.name}の MPが ${mv} かいふくした！`]);
       } else {
+        AudioManager.playSe(this, 'heal');
         const hv = item.value ?? 30;
         target.hp = Math.min(target.maxHp, target.hp + hv);
         this.showPlainMessage([`${target.name}の HPが かいふくした！`]);
