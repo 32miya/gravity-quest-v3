@@ -65,6 +65,10 @@ export class BattleScene extends Phaser.Scene {
   private monsterTmpDef = 0;
   private monsterTmpDefTurns = 0;
 
+  // 「ぜんりょく」コマンド(旧版は全職業共通、1戦闘につき1回だけ使える)。
+  // 最大HPの15%を消費し、通常の2倍のダメージを与える。
+  private zenryokuUsed = new Set<PartyMember>();
+
   init(data: {
     monsterId: string;
     defeatKey?: string;
@@ -101,6 +105,7 @@ export class BattleScene extends Phaser.Scene {
     this.monsterTmpAtkTurns = 0;
     this.monsterTmpDef = 0;
     this.monsterTmpDefTurns = 0;
+    this.zenryokuUsed = new Set();
     // 前回の戦闘で残っていたバフ/デバフを持ち越さない(旧版の戦闘終了時リセットに相当)。
     GameState.instance.party.forEach((m) => {
       m.tmpAtk = 0;
@@ -343,8 +348,31 @@ export class BattleScene extends Phaser.Scene {
       { label: 'たたかう', action: () => this.commandAttack(actor) },
       { label: 'まほう', action: () => this.showSpellMenu(actor) },
       { label: 'どうぐ', action: () => this.showItemMenu(actor) },
+      { label: 'ぜんりょく', disabled: this.zenryokuUsed.has(actor), action: () => this.commandZenryoku(actor) },
       { label: 'にげる', action: () => this.commandFlee() },
     ]);
+  }
+
+  // 旧版の「ぜんりょく」コマンド(全職業共通、1戦闘につき1回)を移植。
+  // 最大HPの15%を消費し、通常攻撃の2倍のダメージを単体に与える。
+  private commandZenryoku(actor: PartyMember): void {
+    if (this.zenryokuUsed.has(actor)) return;
+    this.zenryokuUsed.add(actor);
+    this.clearMenu();
+    this.busy = true;
+    const cost = Math.floor(actor.maxHp * 0.15);
+    actor.hp = Math.max(0, actor.hp - cost);
+    const result = calculatePlayerAttack(actor, this.monster, this.monsterDefMod);
+    const damage = result.isMetalBody ? result.value : result.value * 2;
+    this.monsterHp -= damage;
+    this.updateHpDisplay();
+    this.updatePartyStatus();
+    let msg = `${actor.name}は ぜんりょくで 攻撃した！\nHPを ${cost} 消費した！\n${this.monster.name}に ${damage}の ダメージ！`;
+    if (result.isCritical) msg += `\n会心の 一撃！！`;
+    this.log(msg);
+    this.punchMonster();
+    if (result.isCritical) this.playCriticalEffect();
+    this.time.delayedCall(900, () => this.afterActorTurn());
   }
 
   // 旧版の「さくせん」コマンド(4つの戦略から選ぶとその後は全員がオートで戦う)を移植。

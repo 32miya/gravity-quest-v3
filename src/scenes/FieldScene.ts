@@ -30,6 +30,7 @@ import {
   SUBSTORIES,
 } from '../data/substories';
 import { getPostgameNpcs } from '../data/postgameNpcs';
+import { changeClass, otherJobs } from '../data/classChange';
 import { BET_OPTIONS, blackjackTotal, cardStr, evaluatePokerHand, handStr, newDeck } from '../data/casino';
 import type { Card } from '../data/casino';
 import { isSafeMapForWander, isWanderingNpc, randomWanderState, WANDER_CCW, WANDER_CW, WANDER_DIRS, WANDER_RADIUS } from '../data/npcWander';
@@ -274,7 +275,7 @@ export class FieldScene extends Phaser.Scene {
     if (id.includes('king')) return 'npc_king';
     if (id.includes('guard') || id.includes('soldier')) return 'npc_guard';
     if (id.includes('elder')) return 'npc_elder';
-    if (id.includes('priest') || id.includes('sage')) return 'npc_elder';
+    if (id.includes('priest') || id.includes('sage') || id === 'npc_class_change') return 'npc_elder';
     if (id.includes('merchant') || id.includes('shop')) return 'npc_merchant';
     if (id.includes('inn')) return 'npc_innkeeper';
     if (id.includes('child')) return 'npc_child';
@@ -528,6 +529,11 @@ export class FieldScene extends Phaser.Scene {
         return;
       }
     }
+    if (target.id === 'npc_class_change') {
+      if (this.map.id === 'map_dharma_temple_north') state.flags.flag_dharma_north_visited = true;
+      this.startClassChangeFlow();
+      return;
+    }
     if (isChestNpc(target.id)) {
       this.openChest(target);
       return;
@@ -575,6 +581,52 @@ export class FieldScene extends Phaser.Scene {
             AudioManager.playBgm(this, AudioManager.bgmKeyForMap(this.map.id));
           }
         );
+      });
+    });
+  }
+
+  // ── 転職(職業) ────────────────────────────────────────────────
+  // 旧版のnpc_class_change(転職の神父、ダーマ神殿)を移植したもの。
+  // 誰の職業を変えるか→現在の職業表示→転職先選択→確認→結果、の流れを
+  // src/data/classChange.tsの実データ・実ロジックのまま再現する。
+  private startClassChangeFlow(): void {
+    this.showPlainMessage(
+      ['【転職の神父】\nここは 転職の ほこら。\n新たなる 道を あゆむものを 導く場所です。', 'だれの 職業を 変えますか？'],
+      () => {
+        this.openMemberSelectForClassChange();
+      }
+    );
+  }
+
+  private openMemberSelectForClassChange(): void {
+    const state = GameState.instance;
+    const labels = [...state.party.map((m) => m.name), 'やめる'];
+    this.openListMenu(labels, (idx) => {
+      if (idx < 0 || idx >= state.party.length) return;
+      const member = state.party[idx];
+      this.showPlainMessage([`今の ${member.name}の 職業は\n${member.job} です。`, 'どの 職業に 転職しますか？'], () => {
+        this.openJobSelectForClassChange(member);
+      });
+    });
+  }
+
+  private openJobSelectForClassChange(member: PartyMember): void {
+    const jobs = [...otherJobs(member.job), 'やめる'];
+    this.openListMenu(jobs, (idx) => {
+      if (idx < 0 || idx >= jobs.length - 1) return;
+      const newJob = jobs[idx];
+      this.showPlainMessage([`${newJob} に なりますか？`], () => {
+        this.openListMenu(['はい', 'いいえ'], (yn) => {
+          if (yn !== 0) {
+            this.showPlainMessage(['それでは またの 機会に。']);
+            return;
+          }
+          const result = changeClass(member, newJob);
+          this.showPlainMessage([
+            `${member.name}は ${newJob} に 生まれ変わった！`,
+            `新しい 経験値は ${result.newExp}。レベルは ${result.newLevel} に なりました。`,
+          ]);
+        });
       });
     });
   }
