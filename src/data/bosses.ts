@@ -49,6 +49,9 @@ export const BOSSES: Record<string, MonsterDef> = {
   // 出現)が実際に使う固定ステータス(レベル非依存)。撃破報酬は「星砕きの剣」
   // (w_star_sword)。src/data/substories.tsのnarrateSecretTraveler()参照。
   "boss_secret_traveler": { id: "boss_secret_traveler", name: "異世界の旅人", maxHp: 3500, atk: 250, def: 120, exp: 50000, gold: 10000, traits: ["boss", "status_immunity"] },
+  // 死の城4F「死城の魔王」。撃破後、玉座の下から20000Gを得る
+  // (src/scenes/FieldScene.tsのnarrateDemonKing()参照)。
+  "boss_death_castle_king": { id: "boss_death_castle_king", name: "死城の魔王", maxHp: 2600, atk: 245, def: 175, exp: 20000, gold: 12000, traits: ["boss", "dark_element", "undead", "two_actions", "status_immunity"] },
 };
 
 // 旧版はboss_maou/boss_skyのステータスをmasterData.monstersに未登録のまま、
@@ -145,6 +148,7 @@ export const BOSS_DEFEAT_FLAG: Record<string, string> = {
   boss_sea_god_statue: 'flag_sea_god_cleared',
   boss_shadow_knight: 'flag_shadow_knight_cleared',
   boss_zarmo_lich: 'flag_zarmo_lich_cleared',
+  boss_death_castle_king: 'flag_dc_king_cleared',
   // 訂正: 実データ(index.html)を突き合わせたところ、flag_beaten_secret_boss は
   // npc_hidden_boss(神竜)ではなくboss_secret_traveler(異世界の旅人、
   // npc_sub_2ndloop経由)専用のフラグだった。npc_hidden_boss自体には旧版側に

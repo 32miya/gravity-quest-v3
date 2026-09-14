@@ -453,10 +453,14 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     const state = GameState.instance;
-    // プレイヤーの向いている方向は今は考慮せず、隣接4マスのNPCを探す簡易実装
-    const target = this.map.npcs.find(
+    // プレイヤーの向いている方向は今は考慮せず、隣接4マスのNPCを探す簡易実装。
+    // 旧版は装飾オブジェクト(deco_*/obj_deco_*)自体が会話不可(checkAction()内で
+    // npc.id.startsWith('deco_')なら即return)だったため、実NPCと装飾が同座標に
+    // 隣接する密集した部屋(死の城3F等)では実NPCを優先する。
+    const adjacent = this.map.npcs.filter(
       (n) => this.isNpcActive(n) && Math.abs(n.tileX - state.posX) + Math.abs(n.tileY - state.posY) === 1
     );
+    const target = adjacent.find((n) => !n.id.startsWith('deco_') && !n.id.startsWith('obj_deco_')) ?? adjacent[0];
     if (!target) return;
     AudioManager.playSe(this, 'decision');
     // 宝箱・宿屋は旧版のcheckAction()と同じく、NPCの定型セリフを介さず

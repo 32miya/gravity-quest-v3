@@ -41,6 +41,13 @@ export const SUBQUEST_BATTLES: Record<string, SubquestBattle> = {
   npc_guard_demon: {
     monsterId: 'death_knight',
   },
+  // 死の城4F「死城の魔王」(旧版のnpc_demon_king): 実際の戦闘モンスターidは
+  // boss_death_castle_king。撃破報酬の20000Gはsrc/data/substories.tsの
+  // handleBossVictorySQ()側で付与する。
+  npc_demon_king: {
+    monsterId: 'boss_death_castle_king',
+    onVictoryFlag: 'flag_dc_king_cleared',
+  },
 };
 
 export function isSubquestBattleNpc(id: string): boolean {

@@ -330,6 +330,11 @@ export function handleBossVictorySQ(monsterId: string): string[] {
     messages.push('『星砕きの剣』を てにいれた！');
     messages.push('【異世界の旅人】\n……一つだけ 言おう。\n王を 救っても 終わりでは ない。\n本当の 旅は そこから 始まる。\n「出来レース」の 後を\n自分の 足で 歩き続けるのが\n本当の 英雄じゃ。');
     if (!state.isSQDone('sq_10')) messages.push(...grantSQReward('sq_10'));
+  } else if (monsterId === 'boss_death_castle_king') {
+    // 死城の魔王撃破(index.html 13950〜13954行付近): 玉座の下から20000G。
+    state.gold += 20000;
+    messages.push('積み上げられた 金貨の 山が\n静かに 崩れ落ちていく……');
+    messages.push('玉座の 下から 20000G を てにいれた！\n（死の城に 平穏が 戻った……）');
   }
   checkSQ10Unlock();
   return messages;
@@ -668,6 +673,7 @@ const DYNAMIC_STORY_NPC_IDS = new Set([
   'npc_dharma_monk_l',
   'npc_dharma_monk_r',
   'npc_sub_smith',
+  'npc_death_warden_barrier',
 ]);
 
 export function isDynamicStoryNpc(id: string): boolean {
@@ -680,7 +686,23 @@ export function narrateDynamicStoryNpc(id: string): string[] {
   if (id === 'npc_story_advisor') return narrateStoryAdvisor();
   if (id === 'npc_dharma_monk_l' || id === 'npc_dharma_monk_r') return narrateDharmaMonk(id);
   if (id === 'npc_sub_smith') return narrateSubSmith();
+  if (id === 'npc_death_warden_barrier') return narrateDeathWardenBarrier();
   return [];
+}
+
+// 死の城3F「四つの魂の間」の結界(index.html 13902〜13905行付近)。
+// 解かれた封印の数(=倒した守護者の数)をその場で数えて表示する。
+function narrateDeathWardenBarrier(): string[] {
+  const state = GameState.instance;
+  const count = [
+    state.flags.flag_dc_warden_left_cleared,
+    state.flags.flag_dc_warden_right_cleared,
+    state.flags.flag_dc_warden_ul_cleared,
+    state.flags.flag_dc_warden_ur_cleared,
+  ].filter(Boolean).length;
+  return [
+    `【四つの魂の結界】\nウウゥゥ……この 先には 進ませぬ……\n四人の 守護者、皆な 消え去るまでは……\n（解かれた 封印: ${count}/4）\n暗黒剣士カイン・妖術師リリス・\n煉獄将サルガス・死霊王ネクロルを\n全員 打ち倒せ！！`,
+  ];
 }
 
 // obj_chest_zarmo_key(sq_11の封印の鍵)/obj_tome_arc_1〜4(sq_08の断章)は
