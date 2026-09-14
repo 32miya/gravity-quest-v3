@@ -67,6 +67,20 @@ export function getEvasionChance(equipment?: EquipmentSlots): number {
   return chance;
 }
 
+// 状態異常耐性(status_resist/status_resist_high/status_immune)。旧版は
+// これらの装備効果を明示的な確率計算に組み込むコードまでは実装していなかったが、
+// 実データとして存在するため、実用的な耐性として反映する:
+// immune=完全無効、high=6割カット、normal=3割カット。
+export function statusResistMultiplier(equipment?: EquipmentSlots): number {
+  let mult = 1;
+  for (const effect of equipmentEffects(equipment)) {
+    if (effect === 'status_immune') mult = 0;
+    else if (effect === 'status_resist_high') mult = Math.min(mult, 0.4);
+    else if (effect === 'status_resist') mult = Math.min(mult, 0.7);
+  }
+  return mult;
+}
+
 // 物理反射装備(physical_reflect)の反射率。
 export function getPhysicalReflectPct(equipment?: EquipmentSlots): number {
   let pct = 0;

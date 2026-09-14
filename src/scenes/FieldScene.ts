@@ -686,6 +686,12 @@ export class FieldScene extends Phaser.Scene {
             if (m.hp > 0) {
               m.hp = m.maxHp;
               m.mp = m.maxMp;
+              // 旧版のeventInn()と同じく、宿泊で状態異常もすべて治る
+              // (index.html 15630行付近: isPoisoned=falseを含む全快処理)。
+              m.isPoisoned = false;
+              m.tmpSleep = 0;
+              m.tmpBlind = 0;
+              m.tmpSilence = 0;
             }
           });
           AudioManager.playSe(this, 'inn');
@@ -748,6 +754,7 @@ export class FieldScene extends Phaser.Scene {
               }
               state.gold -= cost;
               target.hp = target.maxHp;
+              target.isPoisoned = false;
               AudioManager.playSe(this, 'church');
               this.showPlainMessage([`${target.name}は いきかえった！`], () => this.openPriestMenu(npc));
             });

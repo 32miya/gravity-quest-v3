@@ -35,6 +35,7 @@ export const SE_FILES: Record<string, string> = {
   stair: 'se_stair.mp3',
   inn: 'se_inn.mp3',
   church: 'se_church.mp3',
+  poison: 'se_poison.mp3',
 };
 
 class AudioManagerImpl {

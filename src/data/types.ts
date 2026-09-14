@@ -36,6 +36,16 @@ export interface PartyMember {
   tmpAtkTurns?: number;
   tmpDef?: number;
   tmpDefTurns?: number;
+  // 状態異常(旧版のisPoisoned/tmpSleep/tmpBlind/tmpSilenceをそのまま移植)。
+  // tmpSleepは睡眠/石化/麻痺など「行動不能」系のフレーバー違いをまとめて表す
+  // (旧版でも実装上はcockatriceの石化やw_dagger_01の麻痺付与が全てtmpSleepを
+  // 使い回しており、実質的に単一の行動不能状態だったため)。
+  // tmpBlindはパニック/幻惑(自分の物理攻撃が5割の確率で外れる)、
+  // tmpSilenceは封印(呪文が唱えられなくなる)。いずれも残りターン数。
+  isPoisoned?: boolean;
+  tmpSleep?: number;
+  tmpBlind?: number;
+  tmpSilence?: number;
 }
 
 export type ItemType = 'weapon' | 'armor' | 'shield' | 'helmet' | 'accessory' | 'tool';
