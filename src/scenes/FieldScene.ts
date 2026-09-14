@@ -57,6 +57,7 @@ interface FieldSceneInitData {
   mapId?: string;
   x?: number;
   y?: number;
+  showPrologue?: boolean;
 }
 
 // 旧版のdrawMap()は「移動先へ即座にpartyData.pos.x/yを書き換え、
@@ -81,6 +82,14 @@ export class FieldScene extends Phaser.Scene {
   private isMoving = false;
   private messageBox?: Phaser.GameObjects.Container;
   private stepsSinceEncounter = 0;
+  // 巻物風ナレーション(プロローグ等)。旧版のbeginNarration()/typeMessage()を
+  // 移植したもの(index.html 8701〜8760/18189〜18201行)。
+  private pendingPrologue = false;
+  private narrationImage?: Phaser.GameObjects.Image;
+  private narrationText?: Phaser.GameObjects.Text;
+  private narrationPages: string[] = [];
+  private narrationPageIndex = 0;
+  private narrationOnComplete?: () => void;
 
   constructor() {
     super('Field');
@@ -102,6 +111,12 @@ export class FieldScene extends Phaser.Scene {
     // moveHistoryは旧版もマップ読み込みのたびにリセットされる(隊列は新しい
     // マップに入った直後、全員が同じ位置から歩き出す)。
     this.moveHistory = [];
+    this.pendingPrologue = !!data.showPrologue;
+    this.narrationImage = undefined;
+    this.narrationText = undefined;
+    this.narrationPages = [];
+    this.narrationPageIndex = 0;
+    this.narrationOnComplete = undefined;
     this.activeNpc = undefined;
     this.activeNpcMessages = [];
     this.activeMessagePage = 0;
@@ -217,32 +232,36 @@ export class FieldScene extends Phaser.Scene {
       keyboard.on(
         'keydown-ENTER',
         () =>
-          this.worldMapOpen
-            ? this.closeWorldMap()
-            : this.cardHoldOpen
-              ? this.confirmCardHold()
-              : this.listMenuOpen
-                ? this.confirmListMenu()
-                : this.inShop
-                  ? this.confirmShopMenu()
-                  : this.equipMenuOpen
-                    ? this.confirmEquipMenu()
-                    : this.interact()
+          this.narrationImage
+            ? this.advanceNarration()
+            : this.worldMapOpen
+              ? this.closeWorldMap()
+              : this.cardHoldOpen
+                ? this.confirmCardHold()
+                : this.listMenuOpen
+                  ? this.confirmListMenu()
+                  : this.inShop
+                    ? this.confirmShopMenu()
+                    : this.equipMenuOpen
+                      ? this.confirmEquipMenu()
+                      : this.interact()
       );
       keyboard.on(
         'keydown-SPACE',
         () =>
-          this.worldMapOpen
-            ? this.closeWorldMap()
-            : this.cardHoldOpen
-              ? this.confirmCardHold()
-              : this.listMenuOpen
-                ? this.confirmListMenu()
-                : this.inShop
-                  ? this.confirmShopMenu()
-                  : this.equipMenuOpen
-                    ? this.confirmEquipMenu()
-                    : this.interact()
+          this.narrationImage
+            ? this.advanceNarration()
+            : this.worldMapOpen
+              ? this.closeWorldMap()
+              : this.cardHoldOpen
+                ? this.confirmCardHold()
+                : this.listMenuOpen
+                  ? this.confirmListMenu()
+                  : this.inShop
+                    ? this.confirmShopMenu()
+                    : this.equipMenuOpen
+                      ? this.confirmEquipMenu()
+                      : this.interact()
       );
       keyboard.on('keydown-M', () => this.toggleFieldMenu());
       keyboard.on('keydown-ESC', () => {
@@ -255,6 +274,131 @@ export class FieldScene extends Phaser.Scene {
     // (src/data/substories.tsのcheckMemoryFlash()参照)。
     const memoryFlash = checkMemoryFlash(this.map.id);
     if (memoryFlash) this.showPlainMessage(memoryFlash);
+
+    // 新規ゲーム開始直後のプロローグ(旧版index.html 18189〜18201行を移植)。
+    if (this.pendingPrologue) {
+      this.pendingPrologue = false;
+      this.showPrologue();
+    }
+  }
+
+  // 旧版のプロローグ(showChapterTitle("プロローグ","エニシア王国")+
+  // beginNarration()〜endNarration())を移植したもの。
+  private showPrologue(): void {
+    const heroName = GameState.instance.party[0]?.name ?? 'ゆうしゃ';
+    const pages = [
+      '────── エニシア王国 ──────',
+      'ボルド王の 治める この国は、高い 城壁と 閉ざされた 国境に 守られ、平穏だった。\n誰も 争いを 望まなかった。\nただ……ひとつだけ 誰も 口に しない ことが あった。',
+      '国境の 外へ 出た 者は、二度と 戻らない。\n何百年も 前、世界は 一つに 繋がっていたと いう。\nだが 大いなる「分断」が 世界を 引き裂いて 以来\n隣国は 敵、外は 死の 世界だと 教えられてきた。',
+      `${heroName}は 国境の 見張り台の そばで 育った 若者だった。\n旅立ちの 前夜……\n幼い頃から 世話に なった 老いた 門番が 小声で 囁いた。\n「……本当は 見た ことが あるんじゃ。\n壁の 向こうにも、同じように 笑う 人々が いるのを」`,
+      '「いつか この目で 確かめる。\n────── 壁の 向こうに 何が あるのかを。」',
+      '（──争いは、いつも「向こう」から 来ると 教えられて 育った。\nけれど、老いた 門番の 囁きだけが\nずっと 胸の 奥に 引っかかっていた。\nなら、恐れるべきは 向こう側じゃない。\n恐れるべきは、確かめもせずに 心を 閉ざす、\nこちら側の 弱さだ──）',
+      '（怖くないと 言えば 嘘になる。\nそれでも──たとえ 幾度 拒まれても、笑われても、傷ついても。\nわたしは、人は 再び 手を 取り合えると、\n信じ続けると 決めた。\nそれが、この 旅で わたしが 持って行ける、\nたったひとつの 武器だから。）',
+      `エニシアの 城下町に 戻った ${heroName}。\nボルド王が「境界の 使者」を 選ぶという 知らせが 届いた……`,
+      'まずは この 城下町の 城へ 向かい、\nボルド王に 会おう。\n（メニューの「ちず」で いつでも 現在地を 確認できる）',
+      `────── だが この旅の 果てに\n${heroName}を 待つのは\n世界を もう一度 繋ぎ直す、長い 長い 道のりだった ──────`,
+    ];
+    this.showChapterTitle('プロローグ', 'エニシア王国', () => this.showNarration(pages, () => {}));
+  }
+
+  // 旧版のshowChapterTitle()を移植(章タイトルを一瞬フラッシュ表示する演出)。
+  private showChapterTitle(title: string, subtitle: string, onComplete: () => void): void {
+    const { width, height } = this.scale;
+    const dim = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0).setScrollFactor(0).setDepth(199);
+    const titleText = this.add
+      .text(width / 2, height * 0.44, title, { fontSize: '24px', color: '#f0d9a0', fontStyle: 'bold' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(200)
+      .setAlpha(0);
+    const subText = this.add
+      .text(width / 2, height * 0.44 + 30, subtitle, { fontSize: '12px', color: '#c8b088' })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(200)
+      .setAlpha(0);
+    this.tweens.add({ targets: dim, fillAlpha: 0.75, duration: 400 });
+    this.tweens.add({
+      targets: [titleText, subText],
+      alpha: 1,
+      duration: 600,
+      delay: 200,
+      onComplete: () => {
+        this.time.delayedCall(1300, () => {
+          this.tweens.add({
+            targets: [titleText, subText, dim],
+            alpha: 0,
+            duration: 500,
+            onComplete: () => {
+              titleText.destroy();
+              subText.destroy();
+              dim.destroy();
+              onComplete();
+            },
+          });
+        });
+      },
+    });
+  }
+
+  // 旧版の巻物風ナレーション(beginNarration()、西洋の古文書風の背景画像を
+  // 全画面に敷きページ送りでメッセージを表示する演出)を移植したもの。
+  private showNarration(pages: string[], onComplete: () => void): void {
+    const { width, height } = this.scale;
+    this.narrationPages = pages;
+    this.narrationPageIndex = 0;
+    this.narrationOnComplete = onComplete;
+    this.narrationImage = this.add
+      .image(width / 2, height / 2, 'narration_bg')
+      .setScrollFactor(0)
+      .setDepth(200)
+      .setAlpha(0);
+    const scale = Math.min(width / this.narrationImage.width, height / this.narrationImage.height);
+    this.narrationImage.setScale(scale);
+    this.narrationText = this.add
+      .text(width * 0.15, height * 0.24, '', {
+        fontSize: '12px',
+        color: '#3a2a18',
+        fontFamily: 'Georgia, serif',
+        wordWrap: { width: width * 0.7 },
+        lineSpacing: 6,
+        align: 'left',
+      })
+      .setScrollFactor(0)
+      .setDepth(201)
+      .setAlpha(0);
+    this.tweens.add({ targets: [this.narrationImage, this.narrationText], alpha: 1, duration: 800 });
+    this.renderNarrationPage();
+  }
+
+  private renderNarrationPage(): void {
+    if (!this.narrationText) return;
+    const hasMore = this.narrationPageIndex < this.narrationPages.length - 1;
+    this.narrationText.setText(this.narrationPages[this.narrationPageIndex] + (hasMore ? '\n\n▼' : ''));
+  }
+
+  private advanceNarration(): void {
+    if (this.narrationPageIndex < this.narrationPages.length - 1) {
+      this.narrationPageIndex++;
+      this.renderNarrationPage();
+      return;
+    }
+    const img = this.narrationImage;
+    const txt = this.narrationText;
+    const cb = this.narrationOnComplete;
+    this.narrationImage = undefined;
+    this.narrationText = undefined;
+    this.narrationOnComplete = undefined;
+    this.tweens.add({
+      targets: [img, txt],
+      alpha: 0,
+      duration: 500,
+      onComplete: () => {
+        img?.destroy();
+        txt?.destroy();
+        cb?.();
+      },
+    });
   }
 
   // 旧版のdrawProceduralTile()から移植したタイルチップを、1枚のTilemapLayerとして描画する。

@@ -96,6 +96,10 @@ export class BootScene extends Phaser.Scene {
     // 「ちず」で表示する一枚絵の世界地図(旧版がローカルに保持していた実画像)。
     this.load.image('worldmap', 'assets/images/worldmap.jpg');
 
+    // プロローグ等の「巻物風ナレーション」で使う西洋の古文書風背景
+    // (旧版がローカルに保持していた実画像、index.html 8703行)。
+    this.load.image('narration_bg', 'assets/images/narration_bg.jpg');
+
     // パーティメンバーの実素材(全11職業×up/down/side、src/data/partySprites.ts参照)。
     PARTY_EXT_IDS.forEach((extId) => {
       (['up', 'down', 'side'] as const).forEach((part) => {

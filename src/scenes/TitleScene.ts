@@ -96,7 +96,7 @@ export class TitleScene extends Phaser.Scene {
         return defaultName;
       });
       GameState.instance.startNewGame(names);
-      this.scene.start('Field');
+      this.scene.start('Field', { showPrologue: true });
     } else if (this.cursorIndex === 2) {
       const input = window.prompt('ふっかつのじゅもんを にゅうりょくしてください。');
       if (input === null) return;
