@@ -33,6 +33,7 @@ import {
 } from '../data/substories';
 import { getPostgameNpcs } from '../data/postgameNpcs';
 import { changeClass, otherJobs } from '../data/classChange';
+import { BASE_FACING_RIGHT, extIdForJob, partyTextureKey } from '../data/partySprites';
 import { BET_OPTIONS, blackjackTotal, cardStr, evaluatePokerHand, handStr, newDeck } from '../data/casino';
 import type { Card } from '../data/casino';
 import { isSafeMapForWander, isWanderingNpc, randomWanderState, WANDER_CCW, WANDER_CW, WANDER_DIRS, WANDER_RADIUS } from '../data/npcWander';
@@ -69,7 +70,13 @@ interface FieldSceneInitData {
 // マスあるため、カメラをプレイヤー追従にして画面外の描画コストを避ける。
 export class FieldScene extends Phaser.Scene {
   private map!: FieldMapDef;
+  // パーティ隊列(先頭=player、2〜4人目はfollowerSprites)。旧版の
+  // displayOrder+moveHistory([i-1]番目の履歴座標を辿る)描画を移植したもの。
   private player!: Phaser.GameObjects.Sprite;
+  private followerSprites: Phaser.GameObjects.Sprite[] = [];
+  private leaderMark?: Phaser.GameObjects.Text;
+  private deadMarks: (Phaser.GameObjects.Text | undefined)[] = [];
+  private moveHistory: { x: number; y: number; dir: number }[] = [];
   private isMoving = false;
   private messageBox?: Phaser.GameObjects.Container;
   private stepsSinceEncounter = 0;
@@ -91,6 +98,9 @@ export class FieldScene extends Phaser.Scene {
     // このシーンのフィールドは明示的にクリアする必要がある。
     this.isMoving = false;
     this.stepsSinceEncounter = 0;
+    // moveHistoryは旧版もマップ読み込みのたびにリセットされる(隊列は新しい
+    // マップに入った直後、全員が同じ位置から歩き出す)。
+    this.moveHistory = [];
     this.activeNpc = undefined;
     this.activeNpcMessages = [];
     this.activeMessagePage = 0;
@@ -159,11 +169,20 @@ export class FieldScene extends Phaser.Scene {
     this.drawNpcs();
     this.initNpcWander();
 
+    const leaderExtId = extIdForJob(state.party[0]?.job ?? '勇者');
     this.player = this.add.sprite(
       state.posX * TILE_PX + TILE_PX / 2,
       state.posY * TILE_PX + TILE_PX / 2,
-      'player'
+      partyTextureKey(leaderExtId, 'down')
     );
+    this.leaderMark = this.add.text(0, 0, '★', { fontSize: '10px', color: '#ffff64' }).setOrigin(0.5).setDepth(20);
+    this.followerSprites = [];
+    this.deadMarks = [];
+    for (let i = 1; i < state.party.length; i++) {
+      const extId = extIdForJob(state.party[i]?.job ?? '勇者');
+      this.followerSprites.push(this.add.sprite(0, 0, partyTextureKey(extId, 'down')));
+    }
+    this.renderPartySprites();
 
     const mapPxW = this.map.widthTiles * TILE_PX;
     const mapPxH = this.map.heightTiles * TILE_PX;
@@ -392,14 +411,83 @@ export class FieldScene extends Phaser.Scene {
     return this.map.exits.find((e) => e.tileX === x && e.tileY === y);
   }
 
+  // 旧版のdrawMap()内、パーティ隊列描画(先頭=partyData.pos、2〜4人目は
+  // moveHistory[i-1]の座標を辿る、戦闘不能メンバーは⚰️表示、先頭には★)を
+  // 移植したもの。移動のたびに(または向き変更のみの場合も)呼び出す。
+  private renderPartySprites(): void {
+    const state = GameState.instance;
+    const party = state.party;
+    const positions: { x: number; y: number; dir: number }[] = [{ x: state.posX, y: state.posY, dir: state.posDir }];
+    for (let i = 1; i < party.length; i++) {
+      positions.push(this.moveHistory[i - 1] ?? positions[0]);
+    }
+
+    party.forEach((member, i) => {
+      const pos = positions[i];
+      const sprite = i === 0 ? this.player : this.followerSprites[i - 1];
+      if (!sprite) return;
+      const px = pos.x * TILE_PX + TILE_PX / 2;
+      const py = pos.y * TILE_PX + TILE_PX / 2;
+      sprite.setPosition(px, py);
+
+      if (member.hp <= 0) {
+        sprite.setVisible(false);
+        let mark = this.deadMarks[i];
+        if (!mark) {
+          mark = this.add.text(0, 0, '⚰️', { fontSize: '16px' }).setOrigin(0.5).setDepth(15);
+          this.deadMarks[i] = mark;
+        }
+        mark.setPosition(px, py).setVisible(true);
+        if (i === 0) this.leaderMark?.setVisible(false);
+        return;
+      }
+      this.deadMarks[i]?.setVisible(false);
+      sprite.setVisible(true);
+
+      const extId = extIdForJob(member.job);
+      const isBaseRight = BASE_FACING_RIGHT.has(extId);
+      let part: 'up' | 'down' | 'side' = 'down';
+      let flip = false;
+      if (pos.dir === 0) part = 'up';
+      else if (pos.dir === 2) part = 'down';
+      else {
+        part = 'side';
+        flip = isBaseRight ? pos.dir === 3 : pos.dir === 1;
+      }
+      const texKey = partyTextureKey(extId, part);
+      if (sprite.texture.key !== texKey) sprite.setTexture(texKey);
+      sprite.setFlipX(flip);
+      const scale = (TILE_PX * 1.35) / sprite.height;
+      sprite.setScale(scale);
+      sprite.setDepth(10 - i * 0.01); // 先頭ほど手前に描く
+
+      if (i === 0) {
+        this.leaderMark?.setPosition(px, py - sprite.displayHeight / 2 - 4).setVisible(true);
+      }
+    });
+  }
+
   private tryMove(dx: number, dy: number): void {
     if (this.isMoving || this.messageBox || this.inShop || this.equipMenuOpen || this.listMenuOpen || this.cardHoldOpen || this.worldMapOpen) return;
     const state = GameState.instance;
+    // 旧版と同じく、壁にぶつかって進めない場合も向きだけは変わる。
+    const dir = dy < 0 ? 0 : dx > 0 ? 1 : dy > 0 ? 2 : 3;
+    state.posDir = dir;
     const nx = state.posX + dx;
     const ny = state.posY + dy;
-    if (nx < 0 || ny < 0 || nx >= this.map.widthTiles || ny >= this.map.heightTiles) return;
-    if (this.isSolid(nx, ny)) return;
-    if (this.map.npcs.some((n) => this.isNpcActive(n) && n.tileX === nx && n.tileY === ny)) return;
+    if (nx < 0 || ny < 0 || nx >= this.map.widthTiles || ny >= this.map.heightTiles) {
+      this.renderPartySprites();
+      return;
+    }
+    if (this.isSolid(nx, ny) || this.map.npcs.some((n) => this.isNpcActive(n) && n.tileX === nx && n.tileY === ny)) {
+      this.renderPartySprites();
+      return;
+    }
+
+    // 旧版のmoveHistory: 隊列の2〜4人目は「先頭がi人前にいた地点」を辿って
+    // 歩く。移動する直前の(旧)位置を履歴の先頭に積む。
+    this.moveHistory.unshift({ x: state.posX, y: state.posY, dir: state.posDir });
+    if (this.moveHistory.length > this.followerSprites.length) this.moveHistory.length = this.followerSprites.length;
 
     this.isMoving = true;
     this.tweens.add({
@@ -412,6 +500,7 @@ export class FieldScene extends Phaser.Scene {
         state.posX = nx;
         state.posY = ny;
         this.isMoving = false;
+        this.renderPartySprites();
 
         const exit = this.findExit(nx, ny);
         if (exit) {

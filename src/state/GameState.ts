@@ -15,6 +15,10 @@ export class GameState {
   currentMapId = '';
   posX = 0;
   posY = 0;
+  // 向いている方向(0=上,1=右,2=下,3=左)。旧版のpartyData.dirに対応。
+  // フィールド上のパーティ隊列描画(先頭以外のメンバーが後をついてくる
+  // 表示)の向き判定に使う(src/scenes/FieldScene.ts参照)。
+  posDir = 2;
 
   // ルーラ(テレポート呪文)の目的地一覧。旧版のpartyData.flags.rura_destinationsを
   // 移植したもの。神父で「おいのり(セーブ)」した町が登録される。
@@ -52,6 +56,7 @@ export class GameState {
     this.currentMapId = 'map_town_01';
     this.posX = 10;
     this.posY = 18;
+    this.posDir = 2;
     // 旧版は初回起動時に城下町エニシアを常にルーラ目的地として登録していた。
     this.rulaDestinations = { map_town_01: { x: 10, y: 18, name: '城下町エニシア' } };
     this.lastFieldPos = null;

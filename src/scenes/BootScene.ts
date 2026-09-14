@@ -5,6 +5,7 @@ import { MONSTERS } from '../data/monsters';
 import { BOSSES } from '../data/bosses';
 import { SUBQUEST_MONSTERS } from '../data/subquests';
 import { AudioManager } from '../audio/AudioManager';
+import { PARTY_EXT_IDS, partyTextureKey } from '../data/partySprites';
 import type { RawMapFile } from '../data/types';
 
 // 起動時に一度だけ実行し、このプロトタイプで使うテクスチャを生成する。
@@ -19,11 +20,13 @@ import type { RawMapFile } from '../data/types';
 //   都度読み込む設計だった(CDN依存はこのゲームの技術的懸念点の1つ)。
 //   ここでは全種の画像を一度取得しpublic/assets/monsters配下にローカル保存する
 //   ことで、見た目は旧版と同一のままCDN依存を解消している(src/data/monsters.ts)。
-// - プレイヤー(勇者): 旧版はキャラクター生成時にCDNから動的にsprite_*画像を
-//   取得する設計で、新規ゲーム開始直後に使える固定の「本物の勇者画像」が
-//   存在しない。旧版はその画像が未読込のときに実際に使うフォールバック描画
-//   (職業色の丸頭+胴体+リーダー★)を持っており、これを本物の代替表現として
-//   Graphicsで忠実に再現した(単色プレースホルダーではない)。
+// - パーティ(全11職業): 旧版のcharacterData(index.html 470〜535行)には
+//   HERO_URLS等の実際の4方向立ち絵(実質up/down/sideの3枚、left/rightは
+//   同じ画像を反転利用)が固定URLとして定義されており、新規ゲーム開始直後
+//   から使える。以前のセッションではこれを「CDNから動的取得するため固定の
+//   実画像がない」と誤認し単色プレースホルダーで代用していたが、実際には
+//   常に取得可能な実データだったため、実画像を取得・検証してローカル資産化
+//   した(src/data/partySprites.ts参照)。
 export class BootScene extends Phaser.Scene {
   constructor() {
     super('Boot');
@@ -87,6 +90,13 @@ export class BootScene extends Phaser.Scene {
 
     // 「ちず」で表示する一枚絵の世界地図(旧版がローカルに保持していた実画像)。
     this.load.image('worldmap', 'assets/images/worldmap.jpg');
+
+    // パーティメンバーの実素材(全11職業×up/down/side、src/data/partySprites.ts参照)。
+    PARTY_EXT_IDS.forEach((extId) => {
+      (['up', 'down', 'side'] as const).forEach((part) => {
+        this.load.image(partyTextureKey(extId, part), `assets/party/${extId}_${part}.png`);
+      });
+    });
   }
 
   create(): void {
@@ -94,7 +104,6 @@ export class BootScene extends Phaser.Scene {
     buildTileAtlas(this); // 大きな実マップ(町72x56等)をTilemap1オブジェクトで描画するための下準備
 
     this.makeSolidTexture('tile_wall', 0x555555); // まだチップ未移植のタイル(壁等)の代用
-    this.makeHeroTexture('player', 0xee8833); // 勇者(職業=戦士系の色)。旧版フォールバック準拠
     this.makeSolidTexture('npc', 0x50c878); // 未対応NPC種別用の代用(将来の種別追加時のフォールバック)
     this.makeChestTexture('obj_chest');
     this.makeDecoTexture('obj_deco');
@@ -137,27 +146,6 @@ export class BootScene extends Phaser.Scene {
     g.fillCircle(size / 2, size * 0.6, size * 0.28);
     g.lineStyle(1, 0x3c4630, 0.8);
     g.strokeCircle(size / 2, size * 0.6, size * 0.28);
-    g.generateTexture(key, size, size);
-    g.destroy();
-  }
-
-  // 旧版のパーティ描画フォールバック(丸頭+胴体+リーダー★)を移植した勇者テクスチャ。
-  private makeHeroTexture(key: string, bodyColor: number, size = 32): void {
-    const g = this.add.graphics();
-    const cx = size / 2;
-    g.fillStyle(bodyColor, 1);
-    g.fillRect(cx - 8, size * 0.55, 16, 12);
-    g.lineStyle(1, 0x000000, 0.5);
-    g.strokeRect(cx - 8, size * 0.55, 16, 12);
-    g.fillStyle(bodyColor, 1);
-    g.fillCircle(cx, size * 0.38, 9);
-    g.lineStyle(1, 0x000000, 0.5);
-    g.strokeCircle(cx, size * 0.38, 9);
-    // リーダー印(★の簡易版=4方向スパイクの菱形)
-    g.fillStyle(0xffff64, 0.95);
-    const sy = size * 0.38;
-    g.fillTriangle(cx, sy - 4, cx - 3, sy + 2, cx + 3, sy + 2);
-    g.fillTriangle(cx - 4, sy - 1, cx + 4, sy - 1, cx, sy + 3);
     g.generateTexture(key, size, size);
     g.destroy();
   }
