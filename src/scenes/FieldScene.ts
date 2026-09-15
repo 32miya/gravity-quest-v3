@@ -527,6 +527,11 @@ export class FieldScene extends Phaser.Scene {
     vetsage: { front: 'npc_vetsage_front', side: 'npc_vetsage_side', back: 'npc_vetsage_back' },
   };
 
+  // 大半のSide実画像は左向きに描かれている(右向き時に反転)が、長老(elder)は
+  // 実機確認の結果これが逆だったため、パーティースプライトのBASE_FACING_RIGHT
+  // と同じ考え方で例外指定する。
+  private static readonly NPC_BASE_FACING_RIGHT = new Set(['elder']);
+
   // NPCのidから見た目を決める。装飾/宝箱/神父/カジノ等は昔から静止した単一画像
   // (旧版でも方向別素材を持たない)、それ以外の「人物」は上のNPC_DIRECTIONAL_TYPES
   // にある前/横/後の実素材を使い、移動方向に応じて出し分ける
@@ -534,6 +539,24 @@ export class FieldScene extends Phaser.Scene {
   // いたため、NPCが左右/上に歩いても表情が変わらず不自然だった)。
   private resolveNpcVisual(npc: TownNpc): { type: string } | { key: string } {
     const id = npc.id.toLowerCase();
+    // obj_deco_*の一部・花壇/花・道具棚(カウンター)・薬草壺は、旧版のdeco/や
+    // images/フォルダにある実素材を流用できる(石灯籠→lantern_wall、
+    // 鏡台→mirror_frame、肖像画→painting_portrait、小さな噴水→fountain_large、
+    // 花壇小/中/大→flower_wild_a/flower_bed_a/flower_bed_stone、薬草壺→
+    // flower_pot_large、カウンター全般→旧版のexternalImages['decoCounterGQ']を
+    // 移植したcounter_wood_gq)。以前はこれらのidに一致する手続き生成テクスチャ
+    // (同名、灰色の丸や簡易な壺の絵)が既に存在していたため、下のexists()判定に
+    // 先に一致してしまい実素材へ切り替わらなかった。そのためこれらは
+    // 一番最初に判定する。
+    if (id === 'obj_deco_stone_lantern') return { key: 'deco_lantern_wall' };
+    if (id === 'obj_deco_dresser') return { key: 'deco_mirror_frame' };
+    if (id === 'obj_parents_relic') return { key: 'deco_painting_portrait' };
+    if (id === 'obj_deco_fountain_s' || id === 'obj_deco_fountain_l') return { key: 'deco_fountain_large' };
+    if (id === 'obj_deco_flower_s') return { key: 'deco_flower_wild_a' };
+    if (id === 'obj_deco_flower_m') return { key: 'deco_flower_bed_a' };
+    if (id === 'obj_deco_flower_l') return { key: 'deco_flower_bed_stone' };
+    if (id === 'obj_herb_pot') return { key: 'deco_flower_pot_large' };
+    if (id === 'obj_counter') return { key: 'deco_counter_wood_gq' };
     if (this.textures.exists(npc.id)) return { key: npc.id }; // npc_elder/npc_guard等、id自体がキーと一致
     // 大型装飾(石像/噴水等)の当たり判定確保だけを目的にした完全無描画id
     // (旧版でも何も描画しない、index.html該当分岐で確認済み)。
@@ -541,18 +564,9 @@ export class FieldScene extends Phaser.Scene {
       return { key: 'invisible' };
     }
     if (id.includes('chest')) return { key: 'obj_chest' };
-    // obj_deco_*の一部は、旧版のdeco/フォルダにある実素材(短縮id)を流用できる
-    // (石灯籠→lantern_wall、鏡台→mirror_frame、肖像画→painting_portrait、
-    // 小さな噴水→fountain_large)。手続き生成のフォールバック(obj_deco、
-    // 灰色の丸)より優先して使う。
-    if (id === 'obj_deco_stone_lantern') return { key: 'deco_lantern_wall' };
-    if (id === 'obj_deco_dresser') return { key: 'deco_mirror_frame' };
-    if (id === 'obj_parents_relic') return { key: 'deco_painting_portrait' };
-    if (id === 'obj_deco_fountain_s' || id === 'obj_deco_fountain_l') return { key: 'deco_fountain_large' };
     if (
       id.startsWith('deco_') ||
       id.startsWith('obj_deco_') ||
-      id === 'obj_counter' ||
       id === 'obj_bed' ||
       id.startsWith('obj_bookshelf')
     ) {
@@ -602,7 +616,10 @@ export class FieldScene extends Phaser.Scene {
       // 中央寄せではなく下端基準で配置する(地面から生えて見えるように)。
       // アスペクト比(高さ/幅)が明らかに縦長なテクスチャを判定基準にすることで、
       // 個々のid列挙に頼らず新しい装飾テクスチャを追加しても自動的に対応する。
-      const isTallDeco = (npc.id.startsWith('deco_') && texKey === npc.id) || sprite.height > sprite.width * 1.3;
+      // ただし人物系(directional)は常に人物用スケールを使う。宮廷賢者(160/98)や
+      // 兵士(160/114)等、縦長の肖像画に近い比率の実画像がこの判定に誤って
+      // ひっかかり、装飾用の小さいスケールで縮小表示されてしまう不具合があった。
+      const isTallDeco = !('type' in visual) && ((npc.id.startsWith('deco_') && texKey === npc.id) || sprite.height > sprite.width * 1.3);
       if (isTallDeco) {
         const scale = decoDisplayScale(npc.id);
         const targetH = TILE_PX * scale;
@@ -698,7 +715,8 @@ export class FieldScene extends Phaser.Scene {
           const types = FieldScene.NPC_DIRECTIONAL_TYPES[visualType];
           const key = dy > 0 ? types.front : dy < 0 ? types.back : types.side;
           sprite.setTexture(key);
-          sprite.setFlipX(dx > 0);
+          const baseRight = FieldScene.NPC_BASE_FACING_RIGHT.has(visualType);
+          sprite.setFlipX(baseRight ? dx < 0 : dx > 0);
           sprite.setScale((TILE_PX * 1.35) / sprite.frame.height);
         }
         this.tweens.add({

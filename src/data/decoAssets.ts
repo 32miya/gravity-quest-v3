@@ -12,6 +12,10 @@ export const DECO_ASSET_NAMES = [
   'candelabra_3', 'candelabra_floor', 'candelabra_gold', 'candelabra_lg', 'candelabra_silver', 'candelabra_tbl',
   'candle_pair', 'candle_single', 'candle_small', 'candle_stand_a', 'candle_stand_b', 'candle_tall', 'candle_tiny', 'candle_wall',
   'cart_barrel', 'chair_wood', 'chest_closed', 'chest_open', 'clock_grand', 'clock_tower', 'coin_pile',
+  // 旧版のexternalImages['decoCounterGQ'](index.html 1989行、店の受付/道具棚/
+  // 食卓等どのobj_counterでも共通で使う木目カウンター画像)。175枚のdeco/フォルダ
+  // には含まれないため、images/フォルダの実画像を'counter_wood_gq'として追加した。
+  'counter_wood_gq',
   'crate_stack', 'crate_wood', 'desk_wood', 'desk_writing', 'dock_platform',
   'door_iron', 'door_iron_gate', 'door_ornate', 'door_wood', 'door_wood_a', 'door_wood_b', 'door_wood_c',
   'fence_iron', 'fence_wood', 'fence_wood_a', 'fence_wood_b', 'fireplace',

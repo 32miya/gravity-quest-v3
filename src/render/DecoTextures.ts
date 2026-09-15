@@ -38,42 +38,6 @@ function makeStatueTexture(scene: Phaser.Scene, key: string, kind: 'knight' | 'w
   g.destroy();
 }
 
-// 花壇/花鉢。size: 大(bed)/中(box)/小(pot,small)。
-function makeFlowerTexture(scene: Phaser.Scene, key: string, size: 'bed' | 'box' | 'small'): void {
-  const g = base(scene);
-  const petals = ['#ff6688', '#ffaa22', '#ff3366', '#cc44ff', '#22ccff'];
-  if (size === 'bed') {
-    g.fillStyle(0x8a7a68, 1);
-    g.fillRoundedRect(2, T * 0.4, T - 4, T * 0.5, 3);
-    g.fillStyle(0x6b4226, 1);
-    g.fillRect(4, T * 0.44, T - 8, T * 0.4);
-    g.fillStyle(0x2d8b20, 1);
-    for (let i = 0; i < 4; i++) g.fillEllipse(6 + i * 6, T * 0.55, 6, 4);
-    for (let i = 0; i < 6; i++) {
-      g.fillStyle(Phaser.Display.Color.HexStringToColor(petals[i % petals.length]).color, 1);
-      g.fillCircle(5 + (i % 3) * 9, T * 0.42 + Math.floor(i / 3) * 8, 2.6);
-    }
-  } else if (size === 'box') {
-    g.fillStyle(0x6b4226, 1);
-    g.fillRect(T * 0.1, T * 0.55, T * 0.8, T * 0.3);
-    g.fillStyle(0x2d8b20, 1);
-    g.fillEllipse(T / 2, T * 0.5, T * 0.7, T * 0.2);
-    for (let i = 0; i < 5; i++) {
-      g.fillStyle(Phaser.Display.Color.HexStringToColor(petals[i % petals.length]).color, 1);
-      g.fillCircle(T * 0.2 + i * (T * 0.15), T * 0.45, 2.2);
-    }
-  } else {
-    g.fillStyle(0x8a5a2c, 1);
-    g.fillRect(T * 0.3, T * 0.6, T * 0.4, T * 0.3);
-    g.fillStyle(0x2d8b20, 1);
-    g.fillEllipse(T / 2, T * 0.55, T * 0.3, T * 0.16);
-    g.fillStyle(Phaser.Display.Color.HexStringToColor(petals[1]).color, 1);
-    g.fillCircle(T / 2, T * 0.48, 3);
-  }
-  g.generateTexture(key, T, T);
-  g.destroy();
-}
-
 // 街灯(炎の揺らめきは静止画として1コマだけ焼く簡略化)。
 function makeLampPostTexture(scene: Phaser.Scene, key: string): void {
   const g = base(scene);
@@ -138,19 +102,6 @@ function makeBookshelfTexture(scene: Phaser.Scene, key: string): void {
   g.destroy();
 }
 
-// 薬草の壺/調理鍋。
-function makeHerbPotTexture(scene: Phaser.Scene, key: string): void {
-  const g = base(scene);
-  g.fillStyle(0xa0522d, 1);
-  g.fillRoundedRect(T * 0.25, T * 0.45, T * 0.5, T * 0.45, 4);
-  g.fillStyle(0x2d8b20, 1);
-  g.fillEllipse(T * 0.4, T * 0.4, T * 0.14, T * 0.3);
-  g.fillEllipse(T * 0.6, T * 0.42, T * 0.14, T * 0.26);
-  g.fillEllipse(T * 0.5, T * 0.32, T * 0.12, T * 0.28);
-  g.generateTexture(key, T, T);
-  g.destroy();
-}
-
 // ベッド(通常/宿屋)。
 function makeBedTexture(scene: Phaser.Scene, key: string, futonColor: number): void {
   const g = base(scene);
@@ -162,17 +113,6 @@ function makeBedTexture(scene: Phaser.Scene, key: string, futonColor: number): v
   g.fillStyle(0xeee8d0, 1);
   g.fillRoundedRect(T * 0.12, h * 0.08, T * 0.76, h * 0.22, 3);
   g.generateTexture(key, T, h);
-  g.destroy();
-}
-
-// カウンター/作業台。
-function makeCounterDecoTexture(scene: Phaser.Scene, key: string): void {
-  const g = base(scene);
-  g.fillStyle(0x7a5030, 1);
-  g.fillRect(0, T * 0.35, T, T * 0.55);
-  g.fillStyle(0x9a6840, 1);
-  g.fillRect(0, T * 0.3, T, T * 0.14);
-  g.generateTexture(key, T, T);
   g.destroy();
 }
 
@@ -219,19 +159,14 @@ export function generateDecoTextures(scene: Phaser.Scene): void {
   makeStatueTexture(scene, 'obj_deco_statue_woman', 'woman');
   makeStatueTexture(scene, 'obj_deco_statue_angel', 'angel');
   makeStatueTexture(scene, 'obj_deco_statue_lion', 'knight');
-  makeFlowerTexture(scene, 'obj_deco_flower_s', 'small');
-  makeFlowerTexture(scene, 'obj_deco_flower_m', 'box');
-  makeFlowerTexture(scene, 'obj_deco_flower_l', 'bed');
   makeLampPostTexture(scene, 'obj_deco_lamp_post');
   makeWellTexture(scene, 'obj_deco_well');
   makeBarrelTexture(scene, 'obj_deco_barrel');
   makeBookshelfTexture(scene, 'obj_bookshelf');
   makeBookshelfTexture(scene, 'obj_bookshelf2');
   makeBookshelfTexture(scene, 'obj_deco_bookshelf');
-  makeHerbPotTexture(scene, 'obj_herb_pot');
   makeBedTexture(scene, 'obj_bed', 0x1a4a8a);
   makeBedTexture(scene, 'obj_bed_inn', 0x2a4a7a);
-  makeCounterDecoTexture(scene, 'obj_counter');
   makeBannerTexture(scene, 'obj_deco_banner', 0x8a1818);
   makeFenceTexture(scene, 'obj_deco_iron_fence', true);
   makeFenceTexture(scene, 'obj_deco_wood_fence', false);
