@@ -51,11 +51,26 @@ interface EnemyInstance {
 // 4コマンドで各生存メンバーが行動する。ダメージ計算は旧版のgetAtk()/getDef()
 // (装備補正込み)をsrc/battle/stats.tsに移植して使用している。
 export class BattleScene extends Phaser.Scene {
+  // レイアウト定数。旧版の実CSS(#party-status: top:0,幅100%,battle-size時
+  // height:160px / #msg-window.battle-msg: bottom:14,left:14,
+  // width:calc(100% - 186px) / #cmd-window.battle-cmd: bottom:14,right:14,
+  // width:150px)が示す「上部にパーティー状態の帯、下部にメッセージ窓と
+  // コマンド窓を横並びで配置する」という実レイアウトを、v3の480x720
+  // キャンバスに比例移植したもの。
+  private static readonly TOP_BAR_H = 112;
+  private static readonly BOTTOM_BAND_H = 176;
+  private static readonly CMD_W = 140;
+  private static readonly MARGIN = 8;
+
   private enemies: EnemyInstance[] = [];
   private totalExp = 0;
   private totalGold = 0;
   private logText!: Phaser.GameObjects.Text;
-  private partyStatusText!: Phaser.GameObjects.Text;
+  private messageBg!: Phaser.GameObjects.Rectangle;
+  private messageAreaX = 0;
+  private messageAreaW = 0;
+  private messageAreaBottom = 0;
+  private partyCardTexts: Phaser.GameObjects.Text[] = [];
   private menuTexts: Phaser.GameObjects.Text[] = [];
   private menuOptions: MenuOption[] = [];
   private cursorIndex = 0;
@@ -168,10 +183,17 @@ export class BattleScene extends Phaser.Scene {
     bg.setDisplaySize(width, height);
     this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0.18);
 
+    const topH = BattleScene.TOP_BAR_H;
+    const bottomH = BattleScene.BOTTOM_BAND_H;
+    const margin = BattleScene.MARGIN;
+
     // 敵の配置(旧版のupdateEnemiesDisplay()、cnt<=3の単列フレックス相当を簡略移植)。
+    // 上部のパーティー帯・下部のメッセージ/コマンド帯を避けた中央領域に収める。
     const n = this.enemies.length;
-    const baseScale = width * (n === 1 ? 0.38 : n === 2 ? 0.3 : n === 3 ? 0.24 : 0.2);
-    const y = height * 0.28;
+    const baseScale = width * (n === 1 ? 0.34 : n === 2 ? 0.28 : n === 3 ? 0.22 : 0.19);
+    const enemyAreaTop = topH;
+    const enemyAreaBottom = height - bottomH;
+    const y = enemyAreaTop + (enemyAreaBottom - enemyAreaTop) * 0.42;
     this.enemies.forEach((enemy, i) => {
       const x = (width / (n + 1)) * (i + 1);
       const sprite = this.add.sprite(x, y, enemy.def.id);
@@ -186,20 +208,36 @@ export class BattleScene extends Phaser.Scene {
         .setOrigin(0.5);
     });
 
-    // 旧版の#party-status.battle-size/#msg-window.battle-msg(実背景の上でも
-    // 文字が読めるよう半透明の黒背景パネルを敷いていた)を移植したもの。
-    this.add.rectangle(width / 2, height * 0.48 + 34, width - 16, 78, 0x000000, 0.55);
-    this.partyStatusText = this.add.text(16, height * 0.48, '', {
-      fontSize: '12px',
-      color: '#ffffff',
-      lineSpacing: 3,
+    // 旧版の#party-status(top:0, 幅100%, battle-size時height:160px、
+    // メンバーごとに枠線付きの個別カードを横並び表示)を移植したもの。
+    this.add.rectangle(width / 2, topH / 2, width, topH, 0x000000, 0.35);
+    const cardGap = 6;
+    const cardW = (width - margin * 2 - cardGap * (this.party.length - 1)) / this.party.length;
+    this.party.forEach((_, i) => {
+      const cx = margin + i * (cardW + cardGap) + cardW / 2;
+      this.add.rectangle(cx, topH / 2, cardW, topH - 14, 0x000000, 0.55).setStrokeStyle(1, 0xffffff, 0.7);
+      this.partyCardTexts.push(
+        this.add
+          .text(cx, topH / 2, '', { fontSize: '10px', color: '#ffffff', align: 'center', lineSpacing: 2 })
+          .setOrigin(0.5)
+      );
     });
 
-    this.add.rectangle(width / 2, height * 0.66 + 34, width - 16, 78, 0x000000, 0.72);
-    this.logText = this.add.text(16, height * 0.66, '', {
+    // 旧版の#msg-window.battle-msg(bottom:14,left:14,幅は右のコマンド窓分を
+    // 差し引いた残り)を移植。長い台詞でも画面をはみ出さないよう、
+    // FieldSceneのメッセージ窓と同じくテキスト量に応じて高さを可変にする。
+    const msgW = width - margin * 2 - BattleScene.CMD_W - margin;
+    this.messageAreaX = margin;
+    this.messageAreaW = msgW;
+    this.messageAreaBottom = height - margin;
+    this.messageBg = this.add
+      .rectangle(margin + msgW / 2, this.messageAreaBottom - (bottomH - 16) / 2, msgW, bottomH - 16, 0x000000, 0.72)
+      .setStrokeStyle(1, 0xffffff, 0.6);
+    this.logText = this.add.text(margin + 10, 0, '', {
       fontSize: '13px',
       color: '#ffffff',
-      wordWrap: { width: width - 32 },
+      lineSpacing: 4,
+      wordWrap: { width: msgW - 20 },
     });
 
     const keyboard = this.input.keyboard;
@@ -405,18 +443,25 @@ export class BattleScene extends Phaser.Scene {
     this.menuTexts.forEach((t) => t.destroy());
     this.menuBackground?.destroy();
     const { width, height } = this.scale;
-    const baseY = height - 20 - options.length * 20;
-    // 旧版の#cmd-window.battle-cmd(background: rgba(0,0,0,0.85))を移植。
-    this.menuBackground = this.add.rectangle(
-      width / 2,
-      baseY + (options.length * 20) / 2 - 4,
-      width - 16,
-      options.length * 20 + 12,
-      0x000000,
-      0.85
+    const margin = BattleScene.MARGIN;
+    const cmdW = BattleScene.CMD_W;
+    const cmdX = width - margin - cmdW;
+    const itemH = 20;
+    // 旧版の#cmd-window.battle-cmd(bottom:14,right:14,width:150px,
+    // background:rgba(0,0,0,0.85))を移植。メッセージ窓と同じ帯の右側に
+    // 縦並びのコマンド一覧を表示する(項目数が多い「どうぐ」等は上へ伸びる)。
+    const boxH = Phaser.Math.Clamp(
+      options.length * itemH + 16,
+      BattleScene.BOTTOM_BAND_H - 16,
+      height - BattleScene.TOP_BAR_H - margin * 2
     );
+    const bandBottom = height - margin;
+    const boxTop = bandBottom - boxH;
+    this.menuBackground = this.add
+      .rectangle(cmdX + cmdW / 2, boxTop + boxH / 2, cmdW, boxH, 0x000000, 0.85)
+      .setStrokeStyle(1, 0xffffff, 0.6);
     this.menuTexts = options.map((opt, i) =>
-      this.add.text(24, baseY + i * 20, '', { fontSize: '14px', color: opt.disabled ? '#777777' : '#ffffff' })
+      this.add.text(cmdX + 10, boxTop + 10 + i * itemH, '', { fontSize: '13px', color: opt.disabled ? '#777777' : '#ffffff' })
     );
     this.updateMenuCursor();
   }
@@ -662,16 +707,22 @@ export class BattleScene extends Phaser.Scene {
     this.playSpellCastSe(spell);
     // 属性別の視覚エフェクト(旧版のplaySpellEffect()、src/battle/spellEffects.ts参照)。
     // 攻撃/敵デバフは敵の位置(複数対象時は中心)、回復/味方バフはパーティステータス欄付近。
+    // 「効果が一瞬すぎて何が起きたか分からない」というフィードバックに対応するため、
+    // エフェクトの再生が完全に終わってから(onComplete)ダメージ数値やメッセージを
+    // 反映する。旧版のawait hitStop()+await playSpellEffect()と同じ「先に見せてから
+    // 結果を出す」順序を守るための構成。
     const { width, height } = this.scale;
     if (isMonsterTargetedSpell(spell)) {
       const targets = singleTarget ? [singleTarget] : this.aliveEnemies();
       const cx = targets.reduce((s, e) => s + e.sprite.x, 0) / Math.max(1, targets.length);
       const cy = targets.reduce((s, e) => s + e.sprite.y, 0) / Math.max(1, targets.length);
-      playSpellEffect(this, spell, cx, cy);
+      playSpellEffect(this, spell, cx, cy, () => this.resolveSpellEffect(actor, spell, singleTarget));
     } else {
-      playSpellEffect(this, spell, width * 0.28, height * 0.48 + 20);
+      playSpellEffect(this, spell, width * 0.28, height * 0.48 + 20, () => this.resolveSpellEffect(actor, spell, singleTarget));
     }
+  }
 
+  private resolveSpellEffect(actor: PartyMember, spell: SpellDef, singleTarget: EnemyInstance | undefined): void {
     if (spell.type === 'attack') {
       const targets = spell.target === 'enemies' ? this.aliveEnemies() : [singleTarget!];
       const lines = [`${actor.name}は ${spell.name}を となえた！`];
@@ -953,16 +1004,25 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private updatePartyStatus(): void {
-    const lines = this.party.map((m) => {
-      const dead = m.hp <= 0 ? '(戦闘不能)' : '';
-      const mpPart = m.maxMp > 0 ? ` MP${m.mp}/${m.maxMp}` : '';
-      return `${m.name} Lv${m.level} HP${Math.max(0, m.hp)}/${m.maxHp}${mpPart}${dead}${this.statusTags(m)}`;
+    this.party.forEach((m, i) => {
+      const text = this.partyCardTexts[i];
+      if (!text) return;
+      const dead = m.hp <= 0 ? '\n(戦闘不能)' : '';
+      const mpPart = m.maxMp > 0 ? `\nMP${m.mp}/${m.maxMp}` : '';
+      text.setText(`${m.name} Lv${m.level}\nHP${Math.max(0, m.hp)}/${m.maxHp}${mpPart}${dead}${this.statusTags(m)}`);
     });
-    this.partyStatusText.setText(lines.join('\n'));
   }
 
   private log(msg: string): void {
     this.logText.setText(msg);
+    // FieldSceneのメッセージ窓と同じく、テキスト量に応じて枠の高さを可変にする
+    // (長い台詞が旧版のmax-heightのように上部のパーティー帯を侵さない範囲で伸びる)。
+    const minH = BattleScene.BOTTOM_BAND_H - 16;
+    const maxH = this.scale.height - BattleScene.TOP_BAR_H - BattleScene.MARGIN * 2;
+    const boxH = Phaser.Math.Clamp(this.logText.height + 20, minH, maxH);
+    this.messageBg.setSize(this.messageAreaW, boxH);
+    this.messageBg.setPosition(this.messageAreaX + this.messageAreaW / 2, this.messageAreaBottom - boxH / 2);
+    this.logText.setPosition(this.messageAreaX + 10, this.messageAreaBottom - boxH + 10);
   }
 
   private onVictory(): void {

@@ -53,7 +53,15 @@ export function isMonsterTargetedSpell(spell: SpellDef): boolean {
   return spell.type === 'attack' || spell.id === 'rukan' || spell.id === 'manusa';
 }
 
-export function playSpellEffect(scene: Phaser.Scene, spell: SpellDef, x: number, y: number): void {
+// 「一瞬すぎて何が起きたか分からない」という実機フィードバックへの対応。
+// 旧版もawait hitStop()+await playSpellEffect()で「溜め→発動」を挟んでから
+// 結果メッセージを表示していた(index.html 2646〜2647行)。ここでも同じく
+// 着弾点に予告のリングを一拍置いてから本エフェクトを出し、全体の尺も
+// 読み取れる長さまで伸ばす。onCompleteはエフェクトが完全に終わった
+// タイミングで呼ばれ、呼び出し側(BattleScene)はこれを待ってから
+// ダメージ数値やHP減少を反映することで、「効果が見えてから結果が出る」
+// 順序を保証する。
+export function playSpellEffect(scene: Phaser.Scene, spell: SpellDef, x: number, y: number, onComplete?: () => void): void {
   const etype = elementType(spell);
   const tier = spellTier(spell);
   const color = ETYPE_COLOR[etype];
@@ -61,47 +69,65 @@ export function playSpellEffect(scene: Phaser.Scene, spell: SpellDef, x: number,
   const g = (color >> 8) & 0xff;
   const b = color & 0xff;
 
-  const cam = scene.cameras.main;
-  // 強力な魔法ほど発動前後にカメラをわずかに寄せて重みを出す(旧版のcameraPunch())。
-  if (tier >= 3) {
-    cam.zoom = 1;
-    scene.tweens.add({
-      targets: cam,
-      zoom: tier >= 4 ? 1.06 : 1.03,
-      duration: tier >= 4 ? 150 : 110,
-      yoyo: true,
-      ease: 'Sine.easeOut',
-      onComplete: () => cam.setZoom(1),
-    });
-  }
-  cam.flash(tier >= 4 ? 260 : tier >= 3 ? 200 : 140, r, g, b);
+  const windup = [220, 260, 320, 380][tier - 1];
+  const count = [16, 26, 40, 56][tier - 1];
+  const spread = [40, 60, 84, 112][tier - 1];
+  const life = [650, 850, 1050, 1300][tier - 1];
 
-  const count = [14, 22, 34, 48][tier - 1];
-  const spread = [36, 54, 74, 100][tier - 1];
-  const life = [420, 560, 720, 900][tier - 1];
-
-  if (scene.textures.exists('fx_particle')) {
-    const emitter = scene.add.particles(x, y, 'fx_particle', {
-      speed: { min: spread * 0.5, max: spread * 1.6 },
-      angle: { min: 0, max: 360 },
-      scale: { start: tier >= 4 ? 1.4 : 0.9, end: 0 },
-      alpha: { start: 1, end: 0 },
-      lifespan: life,
-      tint: color,
-      blendMode: 'ADD',
-    });
-    emitter.explode(count, x, y);
-    scene.time.delayedCall(life + 150, () => emitter.destroy());
-  }
-
-  // 詠唱魔法陣のフラッシュに相当する、中心から広がるリング。
-  const ring = scene.add.circle(x, y, 6, color, 0.85).setBlendMode(Phaser.BlendModes.ADD).setDepth(50);
+  // 溜め: 着弾点にリングが一瞬で収束していく予告演出。何かが起きる直前だと
+  // 分かるようにしてから本エフェクトへ繋げる。tweenのonCompleteから直接
+  // 本エフェクトへ繋ぐことで、別系統のdelayedCallと競合して破棄済み
+  // オブジェクトのプロパティを更新しようとする競合状態を避ける。
+  const chargeRing = scene.add.circle(x, y, spread * 0.9, color, 0).setStrokeStyle(2, color, 0.9).setDepth(49);
   scene.tweens.add({
-    targets: ring,
-    radius: spread * 1.5,
-    alpha: 0,
-    duration: life * 0.85,
-    ease: 'Cubic.easeOut',
-    onComplete: () => ring.destroy(),
+    targets: chargeRing,
+    radius: 5,
+    alpha: 1,
+    duration: windup,
+    ease: 'Sine.easeIn',
+    onComplete: () => {
+      chargeRing.destroy();
+      const cam = scene.cameras.main;
+      // 強力な魔法ほど発動時にカメラをわずかに寄せて重みを出す(旧版のcameraPunch())。
+      if (tier >= 3) {
+        cam.zoom = 1;
+        scene.tweens.add({
+          targets: cam,
+          zoom: tier >= 4 ? 1.07 : 1.04,
+          duration: tier >= 4 ? 180 : 130,
+          yoyo: true,
+          ease: 'Sine.easeOut',
+          onComplete: () => cam.setZoom(1),
+        });
+      }
+      cam.flash(tier >= 4 ? 320 : tier >= 3 ? 260 : 200, r, g, b);
+
+      if (scene.textures.exists('fx_particle')) {
+        const emitter = scene.add.particles(x, y, 'fx_particle', {
+          speed: { min: spread * 0.5, max: spread * 1.6 },
+          angle: { min: 0, max: 360 },
+          scale: { start: tier >= 4 ? 1.7 : 1.15, end: 0 },
+          alpha: { start: 1, end: 0 },
+          lifespan: life,
+          tint: color,
+          blendMode: 'ADD',
+        });
+        emitter.explode(count, x, y);
+        scene.time.delayedCall(life + 150, () => emitter.destroy());
+      }
+
+      // 詠唱魔法陣のフラッシュに相当する、中心から広がるリング。
+      const ring = scene.add.circle(x, y, 6, color, 0.85).setBlendMode(Phaser.BlendModes.ADD).setDepth(50);
+      scene.tweens.add({
+        targets: ring,
+        radius: spread * 1.6,
+        alpha: 0,
+        duration: life,
+        ease: 'Cubic.easeOut',
+        onComplete: () => ring.destroy(),
+      });
+
+      scene.time.delayedCall(life, () => onComplete?.());
+    },
   });
 }
