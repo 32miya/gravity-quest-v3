@@ -532,6 +532,57 @@ export class FieldScene extends Phaser.Scene {
   // と同じ考え方で例外指定する。
   private static readonly NPC_BASE_FACING_RIGHT = new Set(['elder']);
 
+  // 旧版の_decoMap(index.html 10661〜10725行)+個別の画像割り当て
+  // (externalImages['decoXxxGQ']優先、index.html 1960〜2420行付近)が実際に
+  // 使っている実素材との対応。旧版で実画像の割り当てが見つからなかったid
+  // (obj_deco_dresser/obj_deco_gravestone/obj_deco_iron_fence等、キー自体は
+  // _decoMapにあるが読み込み先が存在しない「死んだ参照」)はここに含めず、
+  // 従来通りDecoTextures.tsの手続き生成にフォールバックする(実データに
+  // 存在しないものを捏造しないため)。
+  private static readonly DECO_REAL_IMAGE: Record<string, string> = {
+    obj_deco_flower_s: 'deco_flower_wild_a',
+    obj_deco_flower_m: 'deco_flower_bed_a',
+    obj_deco_flower_l: 'deco_flower_bed_stone',
+    obj_deco_statue_woman: 'deco_statue_woman',
+    obj_deco_statue_knight: 'deco_statue_knight',
+    obj_deco_statue_angel: 'deco_statue_angel',
+    obj_deco_statue_lion: 'deco_statue_lion',
+    obj_deco_fountain_l: 'deco_fountain_large',
+    obj_deco_fountain_s: 'deco_fountain_large',
+    obj_deco_well: 'deco_well_bucket',
+    obj_deco_barrel: 'deco_barrel_a',
+    obj_deco_lamp_post: 'deco_lamp_post',
+    obj_deco_sign_inn: 'deco_sign_inn',
+    obj_deco_sign_shop: 'deco_sign_board',
+    obj_deco_sign_potion: 'deco_sign_potion',
+    obj_deco_sign_shield: 'deco_sign_shield',
+    obj_deco_vase: 'deco_vase_tall',
+    obj_deco_rug_red: 'deco_rug_red',
+    obj_deco_rug_blue: 'deco_rug_blue',
+    obj_deco_bones: 'deco_bones_gq',
+    obj_deco_stone_lantern: 'deco_stone_lantern_gq',
+    obj_deco_banner: 'deco_banner_gq',
+    obj_deco_market_awning_red: 'deco_market_awning_red_gq',
+    obj_deco_market_awning_blue: 'deco_market_awning_blue_gq',
+    obj_deco_flower_cart: 'deco_flower_cart_gq',
+    obj_deco_crate: 'deco_crate_gq',
+    obj_deco_weapon_rack: 'deco_weapon_rack_gq',
+    obj_deco_armor_stand: 'deco_armor_stand_gq',
+    obj_deco_fireplace: 'deco_fireplace_gq',
+    obj_deco_rune_circle: 'deco_rune_circle_gq',
+    obj_deco_arcane_orb: 'deco_arcane_orb_gq',
+    obj_deco_gargoyle: 'deco_gargoyle_gq',
+    obj_deco_stained_window: 'deco_stained_window_gq',
+    obj_deco_bookshelf: 'deco_bookshelf_gq',
+    obj_bookshelf: 'deco_bookshelf_gq',
+    obj_bookshelf2: 'deco_bookshelf2_gq',
+    obj_bed: 'deco_bed_gq',
+    obj_bed_inn: 'deco_bed_gq',
+    obj_herb_pot: 'deco_flower_pot_large',
+    obj_counter: 'deco_counter_wood_gq',
+    obj_parents_relic: 'deco_painting_portrait',
+  };
+
   // NPCのidから見た目を決める。装飾/宝箱/神父/カジノ等は昔から静止した単一画像
   // (旧版でも方向別素材を持たない)、それ以外の「人物」は上のNPC_DIRECTIONAL_TYPES
   // にある前/横/後の実素材を使い、移動方向に応じて出し分ける
@@ -539,24 +590,11 @@ export class FieldScene extends Phaser.Scene {
   // いたため、NPCが左右/上に歩いても表情が変わらず不自然だった)。
   private resolveNpcVisual(npc: TownNpc): { type: string } | { key: string } {
     const id = npc.id.toLowerCase();
-    // obj_deco_*の一部・花壇/花・道具棚(カウンター)・薬草壺は、旧版のdeco/や
-    // images/フォルダにある実素材を流用できる(石灯籠→lantern_wall、
-    // 鏡台→mirror_frame、肖像画→painting_portrait、小さな噴水→fountain_large、
-    // 花壇小/中/大→flower_wild_a/flower_bed_a/flower_bed_stone、薬草壺→
-    // flower_pot_large、カウンター全般→旧版のexternalImages['decoCounterGQ']を
-    // 移植したcounter_wood_gq)。以前はこれらのidに一致する手続き生成テクスチャ
-    // (同名、灰色の丸や簡易な壺の絵)が既に存在していたため、下のexists()判定に
-    // 先に一致してしまい実素材へ切り替わらなかった。そのためこれらは
-    // 一番最初に判定する。
-    if (id === 'obj_deco_stone_lantern') return { key: 'deco_lantern_wall' };
-    if (id === 'obj_deco_dresser') return { key: 'deco_mirror_frame' };
-    if (id === 'obj_parents_relic') return { key: 'deco_painting_portrait' };
-    if (id === 'obj_deco_fountain_s' || id === 'obj_deco_fountain_l') return { key: 'deco_fountain_large' };
-    if (id === 'obj_deco_flower_s') return { key: 'deco_flower_wild_a' };
-    if (id === 'obj_deco_flower_m') return { key: 'deco_flower_bed_a' };
-    if (id === 'obj_deco_flower_l') return { key: 'deco_flower_bed_stone' };
-    if (id === 'obj_herb_pot') return { key: 'deco_flower_pot_large' };
-    if (id === 'obj_counter') return { key: 'deco_counter_wood_gq' };
+    // DECO_REAL_IMAGEにあるものは、同名の手続き生成テクスチャが既に存在する
+    // 場合でも実素材を優先する(以前は下のexists()判定に先に一致してしまい
+    // 実素材へ切り替わらなかった)。
+    const realKey = FieldScene.DECO_REAL_IMAGE[id];
+    if (realKey) return { key: realKey };
     if (this.textures.exists(npc.id)) return { key: npc.id }; // npc_elder/npc_guard等、id自体がキーと一致
     // 大型装飾(石像/噴水等)の当たり判定確保だけを目的にした完全無描画id
     // (旧版でも何も描画しない、index.html該当分岐で確認済み)。
@@ -567,7 +605,6 @@ export class FieldScene extends Phaser.Scene {
     if (
       id.startsWith('deco_') ||
       id.startsWith('obj_deco_') ||
-      id === 'obj_bed' ||
       id.startsWith('obj_bookshelf')
     ) {
       return { key: 'obj_deco' };

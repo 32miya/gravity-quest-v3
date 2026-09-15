@@ -1,137 +1,18 @@
 import Phaser from 'phaser';
 
-// 旧版index.htmlの装飾オブジェクト(obj_deco_*)描画コードのうち、CDN画像が
-// 読み込めなかった場合に実際に使われる手続き描画フォールバックを移植したもの
-// (石像=10745〜10759行/花壇=10760〜10783行/街灯=10784〜10810行/井戸=
-// 10811〜10828行/樽=10829〜10844行/本棚等の家具=11081〜11130行付近)。
-// 色のhex値・配置は旧版のコードから実際に読み取った値をそのまま使用する。
+// 旧版index.htmlの装飾オブジェクト(obj_deco_*)描画コードのうち、実画像の
+// 割り当てが存在しない(=旧版でも手続き描画のフォールバックしか表示され
+// ない)ものだけを移植したもの。石像/井戸/樽/街灯/本棚/ベッド/垂れ幕/骨等、
+// 実画像が存在するものはFieldScene.DECO_REAL_IMAGE経由で実素材を使うため
+// ここでは扱わない(index.html該当のexternalImages割り当てを調査し、
+// 実際に読み込まれる実素材が無いと確認できたもののみ残している)。
 const T = 32;
 
 function base(scene: Phaser.Scene): Phaser.GameObjects.Graphics {
   return scene.add.graphics();
 }
 
-// 石像(女神像/騎士像/天使像共通の土台、上に載る意匠だけ変える)。
-function makeStatueTexture(scene: Phaser.Scene, key: string, kind: 'knight' | 'woman' | 'angel'): void {
-  const g = base(scene);
-  const w = T,
-    h = T * 2;
-  // 台座
-  g.fillStyle(0x7a7060, 1);
-  g.fillRect(w * 0.15, h * 0.85, w * 0.7, h * 0.12);
-  // 柱
-  g.fillStyle(0xb0a898, 1);
-  g.fillRect(w * 0.32, h * 0.35, w * 0.36, h * 0.5);
-  // 頭部
-  g.fillStyle(0xd0c0b0, 1);
-  g.fillEllipse(w / 2, h * 0.22, w * 0.34, h * 0.24);
-  if (kind === 'knight') {
-    g.fillStyle(0xaaa8a0, 1);
-    g.fillRect(w * 0.46, h * 0.1, w * 0.08, h * 0.35);
-  } else {
-    g.fillStyle(0xc8a858, 1);
-    g.fillRect(w * 0.46, h * 0.12, w * 0.06, h * 0.3);
-    g.fillStyle(0xe0c070, 1);
-    g.fillCircle(w * 0.49, h * 0.1, w * 0.08);
-  }
-  g.generateTexture(key, w, h);
-  g.destroy();
-}
-
-// 街灯(炎の揺らめきは静止画として1コマだけ焼く簡略化)。
-function makeLampPostTexture(scene: Phaser.Scene, key: string): void {
-  const g = base(scene);
-  const h = T * 1.6;
-  g.fillStyle(0x2a2a30, 1);
-  g.fillRect(T * 0.45, h * 0.25, T * 0.1, h * 0.7);
-  g.fillStyle(0x1c1c22, 1);
-  g.fillRect(T * 0.3, h * 0.05, T * 0.4, h * 0.22);
-  g.fillStyle(0xffaa44, 0.9);
-  g.fillCircle(T / 2, h * 0.16, T * 0.1);
-  g.fillStyle(0xffe0a0, 0.8);
-  g.fillCircle(T / 2, h * 0.13, T * 0.05);
-  g.generateTexture(key, T, h);
-  g.destroy();
-}
-
-// 井戸。
-function makeWellTexture(scene: Phaser.Scene, key: string): void {
-  const g = base(scene);
-  const h = T * 1.3;
-  g.fillStyle(0x8a8272, 1);
-  g.fillRoundedRect(T * 0.1, h * 0.35, T * 0.8, h * 0.5, 4);
-  g.fillStyle(0x6a6252, 1);
-  g.fillEllipse(T / 2, h * 0.35, T * 0.7, T * 0.2);
-  g.fillStyle(0x7a5230, 1);
-  g.fillTriangle(T * 0.05, h * 0.35, T * 0.95, h * 0.35, T / 2, 0);
-  g.lineStyle(2, 0x3a2a18, 1);
-  g.lineBetween(T / 2, h * 0.1, T / 2, h * 0.35);
-  g.generateTexture(key, T, h);
-  g.destroy();
-}
-
-// 樽。
-function makeBarrelTexture(scene: Phaser.Scene, key: string): void {
-  const g = base(scene);
-  const h = T * 0.9;
-  g.fillGradientStyle(0x8a5c30, 0x8a5c30, 0x5a3a1e, 0x5a3a1e, 1);
-  g.fillRoundedRect(T * 0.18, 0, T * 0.64, h, 6);
-  g.lineStyle(2, 0x2a1a0e, 1);
-  g.strokeRoundedRect(T * 0.18, 0, T * 0.64, h, 6);
-  for (const ratio of [0.22, 0.5, 0.78]) g.lineBetween(T * 0.18, h * ratio, T * 0.82, h * ratio);
-  g.generateTexture(key, T, h);
-  g.destroy();
-}
-
-// 本棚。
-function makeBookshelfTexture(scene: Phaser.Scene, key: string): void {
-  const g = base(scene);
-  const h = T * 1.5;
-  g.fillStyle(0x6b4226, 1);
-  g.fillRect(0, 0, T, h);
-  g.fillStyle(0x4a2c14, 1);
-  for (const ratio of [0.32, 0.62]) g.fillRect(2, h * ratio, T - 4, 2);
-  const spineColors = [0x8a2020, 0x205a20, 0x20408a, 0x8a7020, 0x602080];
-  for (let row = 0; row < 3; row++) {
-    for (let i = 0; i < 5; i++) {
-      g.fillStyle(spineColors[(row * 5 + i) % spineColors.length], 1);
-      g.fillRect(3 + i * (T - 6) / 5, row * (h / 3) + 3, (T - 6) / 5 - 1, h / 3 - 6);
-    }
-  }
-  g.generateTexture(key, T, h);
-  g.destroy();
-}
-
-// ベッド(通常/宿屋)。
-function makeBedTexture(scene: Phaser.Scene, key: string, futonColor: number): void {
-  const g = base(scene);
-  const h = T * 1.4;
-  g.fillStyle(0x5a3520, 1);
-  g.fillRect(0, 0, T, h);
-  g.fillStyle(futonColor, 1);
-  g.fillRect(T * 0.1, h * 0.28, T * 0.8, h * 0.62);
-  g.fillStyle(0xeee8d0, 1);
-  g.fillRoundedRect(T * 0.12, h * 0.08, T * 0.76, h * 0.22, 3);
-  g.generateTexture(key, T, h);
-  g.destroy();
-}
-
-// 垂れ幕/紋章旗。デフォルトは赤金(城ごとの色分岐は今回省略)。
-function makeBannerTexture(scene: Phaser.Scene, key: string, color: number): void {
-  const g = base(scene);
-  const h = T * 1.7;
-  g.fillStyle(0x4a3018, 1);
-  g.fillRect(T * 0.42, 0, T * 0.16, h * 0.1);
-  g.fillStyle(color, 1);
-  g.fillRect(T * 0.15, h * 0.08, T * 0.7, h * 0.75);
-  g.fillTriangle(T * 0.15, h * 0.83, T * 0.85, h * 0.83, T / 2, h);
-  g.fillStyle(0xffe080, 1);
-  g.fillCircle(T / 2, h * 0.4, T * 0.14);
-  g.generateTexture(key, T, h);
-  g.destroy();
-}
-
-// 柵。
+// 柵(旧版でも実画像の割り当てが無く、常にこの手続き描画のまま)。
 function makeFenceTexture(scene: Phaser.Scene, key: string, iron: boolean): void {
   const g = base(scene);
   const h = T * 0.9;
@@ -143,7 +24,9 @@ function makeFenceTexture(scene: Phaser.Scene, key: string, iron: boolean): void
   g.destroy();
 }
 
-// 骨(墓標/遺骨)。
+// 墓標(旧版のobj_deco_bonesには実画像があるがobj_deco_gravestoneには無い。
+// 骨と墓標は別キー(decoBones/decoGravestone)で、後者は旧版でも
+// 実素材の割り当てが見つからなかったため、この手続き描画のまま)。
 function makeBonesTexture(scene: Phaser.Scene, key: string): void {
   const g = base(scene);
   g.fillStyle(0xe8e0c8, 1);
@@ -155,21 +38,7 @@ function makeBonesTexture(scene: Phaser.Scene, key: string): void {
 }
 
 export function generateDecoTextures(scene: Phaser.Scene): void {
-  makeStatueTexture(scene, 'obj_deco_statue_knight', 'knight');
-  makeStatueTexture(scene, 'obj_deco_statue_woman', 'woman');
-  makeStatueTexture(scene, 'obj_deco_statue_angel', 'angel');
-  makeStatueTexture(scene, 'obj_deco_statue_lion', 'knight');
-  makeLampPostTexture(scene, 'obj_deco_lamp_post');
-  makeWellTexture(scene, 'obj_deco_well');
-  makeBarrelTexture(scene, 'obj_deco_barrel');
-  makeBookshelfTexture(scene, 'obj_bookshelf');
-  makeBookshelfTexture(scene, 'obj_bookshelf2');
-  makeBookshelfTexture(scene, 'obj_deco_bookshelf');
-  makeBedTexture(scene, 'obj_bed', 0x1a4a8a);
-  makeBedTexture(scene, 'obj_bed_inn', 0x2a4a7a);
-  makeBannerTexture(scene, 'obj_deco_banner', 0x8a1818);
   makeFenceTexture(scene, 'obj_deco_iron_fence', true);
   makeFenceTexture(scene, 'obj_deco_wood_fence', false);
-  makeBonesTexture(scene, 'obj_deco_bones');
   makeBonesTexture(scene, 'obj_deco_gravestone');
 }

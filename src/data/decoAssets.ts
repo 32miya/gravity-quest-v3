@@ -12,10 +12,6 @@ export const DECO_ASSET_NAMES = [
   'candelabra_3', 'candelabra_floor', 'candelabra_gold', 'candelabra_lg', 'candelabra_silver', 'candelabra_tbl',
   'candle_pair', 'candle_single', 'candle_small', 'candle_stand_a', 'candle_stand_b', 'candle_tall', 'candle_tiny', 'candle_wall',
   'cart_barrel', 'chair_wood', 'chest_closed', 'chest_open', 'clock_grand', 'clock_tower', 'coin_pile',
-  // 旧版のexternalImages['decoCounterGQ'](index.html 1989行、店の受付/道具棚/
-  // 食卓等どのobj_counterでも共通で使う木目カウンター画像)。175枚のdeco/フォルダ
-  // には含まれないため、images/フォルダの実画像を'counter_wood_gq'として追加した。
-  'counter_wood_gq',
   'crate_stack', 'crate_wood', 'desk_wood', 'desk_writing', 'dock_platform',
   'door_iron', 'door_iron_gate', 'door_ornate', 'door_wood', 'door_wood_a', 'door_wood_b', 'door_wood_c',
   'fence_iron', 'fence_wood', 'fence_wood_a', 'fence_wood_b', 'fireplace',
@@ -40,6 +36,31 @@ export const DECO_ASSET_NAMES = [
   'wall_mirror', 'wall_shield', 'wall_swords', 'waterfall', 'waterfall_pool', 'waterfall_rock',
   'well_bucket', 'well_fountain', 'well_small', 'well_stone',
   'window_flower', 'window_iron', 'window_stained', 'window_stone', 'window_wood',
+] as const;
+
+// 旧版のexternalImages['decoXxxGQ'](index.html 1960〜2000行付近、AI生成の専用
+// 装飾画像。175枚のdeco/フォルダとは別に、個々のオブジェクト用に用意されて
+// いた実素材)。旧版は`externalImages[key+'GQ'] || externalImages[key]`の順で
+// GQ版を優先していたため、ここでも同じ実画像をそのまま移植する。
+export const EXTRA_DECO_ASSET_NAMES = [
+  'counter_wood_gq', // decoCounterGQ(道具棚/フロント/食卓等、obj_counter全般)
+  'bookshelf_gq', // decoBookshelfGQ(obj_bookshelf/obj_deco_bookshelf)
+  'bookshelf2_gq', // decoBookshelf2GQ(obj_bookshelf2)
+  'banner_gq', // decoBanner(obj_deco_banner)
+  'stone_lantern_gq', // decoStoneLantern(obj_deco_stone_lantern)
+  'bones_gq', // decoBones(obj_deco_bones)
+  'bed_gq', // decoBedGQ(obj_bed/obj_bed_inn)
+  'weapon_rack_gq', // decoWeaponRack(obj_deco_weapon_rack)
+  'armor_stand_gq', // decoArmorStand(obj_deco_armor_stand)
+  'fireplace_gq', // decoFireplaceGQ(obj_deco_fireplace)
+  'market_awning_red_gq', // decoMarketAwningRed(obj_deco_market_awning_red)
+  'market_awning_blue_gq', // decoMarketAwningBlue(obj_deco_market_awning_blue)
+  'flower_cart_gq', // decoFlowerCart(obj_deco_flower_cart)
+  'crate_gq', // decoCrate(obj_deco_crate)
+  'rune_circle_gq', // decoRuneCircle(obj_deco_rune_circle)
+  'arcane_orb_gq', // decoArcaneOrb(obj_deco_arcane_orb)
+  'gargoyle_gq', // decoGargoyleGQ(obj_deco_gargoyle)
+  'stained_window_gq', // decoStainedWindowGQ(obj_deco_stained_window)
 ] as const;
 
 // 旧版のnpc.scale判定(index.html 11637行): エディタ指定のscaleが無い場合、

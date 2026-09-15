@@ -7,7 +7,7 @@ import { BOSSES } from '../data/bosses';
 import { SUBQUEST_MONSTERS } from '../data/subquests';
 import { AudioManager } from '../audio/AudioManager';
 import { PARTY_EXT_IDS, partyTextureKey } from '../data/partySprites';
-import { DECO_ASSET_NAMES } from '../data/decoAssets';
+import { DECO_ASSET_NAMES, EXTRA_DECO_ASSET_NAMES } from '../data/decoAssets';
 import type { RawMapFile } from '../data/types';
 
 const BATTLE_BG_KEYS = ['default', 'demon', 'dungeon', 'tower', 'desert', 'mountain', 'snow', 'forest_day', 'forest_night', 'sea', 'final'];
@@ -132,6 +132,11 @@ export class BootScene extends Phaser.Scene {
     // 装飾オブジェクト(deco_*、旧版のdeco/フォルダの実画像175枚、
     // src/data/decoAssets.ts参照)。
     DECO_ASSET_NAMES.forEach((name) => {
+      this.load.image(`deco_${name}`, `assets/deco/${name}.png`);
+    });
+    // 個々のオブジェクト専用の実画像(旧版のexternalImages['decoXxxGQ']、
+    // src/data/decoAssets.ts EXTRA_DECO_ASSET_NAMES参照)。
+    EXTRA_DECO_ASSET_NAMES.forEach((name) => {
       this.load.image(`deco_${name}`, `assets/deco/${name}.png`);
     });
 
