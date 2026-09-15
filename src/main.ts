@@ -20,6 +20,11 @@ new Phaser.Game({
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,
   },
+  // 名前入力・ふっかつのじゅもん入力用のテキストボックス(src/ui/textInputModal.ts)を
+  // ゲーム画面の中央に表示するため、Phaser標準のDOM要素機能を使う。
+  dom: {
+    createContainer: true,
+  },
   scene: [BootScene, TitleScene, FieldScene, BattleScene],
 });
 

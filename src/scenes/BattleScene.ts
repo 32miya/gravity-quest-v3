@@ -210,6 +210,11 @@ export class BattleScene extends Phaser.Scene {
 
     // 旧版の#party-status(top:0, 幅100%, battle-size時height:160px、
     // メンバーごとに枠線付きの個別カードを横並び表示)を移植したもの。
+    // BattleSceneはPhaserのシーンインスタンスを戦闘のたびに使い回すため、
+    // create()を呼ぶたびに配列へpushし続けると2戦目以降で前回の(既に
+    // 破棄済みの)Textオブジェクトが残り、パーティー状態欄が更新されなく
+    // なる不具合があった。必ず空にしてから作り直す。
+    this.partyCardTexts = [];
     this.add.rectangle(width / 2, topH / 2, width, topH, 0x000000, 0.35);
     const cardGap = 6;
     const cardW = (width - margin * 2 - cardGap * (this.party.length - 1)) / this.party.length;

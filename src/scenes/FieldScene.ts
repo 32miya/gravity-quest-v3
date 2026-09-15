@@ -11,7 +11,7 @@ import { AudioManager } from '../audio/AudioManager';
 import { getItemShopStock, getWeaponShopStock, innPricePerPerson, isInnNpc, isPriestNpc, isShopNpc, isWeaponShopNpc } from '../data/shops';
 import { equipItem } from '../battle/equip';
 import { ITEMS } from '../data/items';
-import { encodeSave, formatPassword } from '../save/password';
+import { encodeSave, formatPassword, saveAdventureBook } from '../save/password';
 import { isChestNpc, resolveChestReward } from '../data/chests';
 import { SPELLS } from '../data/spells';
 import { effectiveAtk, effectiveDef } from '../battle/stats';
@@ -77,7 +77,6 @@ export class FieldScene extends Phaser.Scene {
   // displayOrder+moveHistory([i-1]番目の履歴座標を辿る)描画を移植したもの。
   private player!: Phaser.GameObjects.Sprite;
   private followerSprites: Phaser.GameObjects.Sprite[] = [];
-  private leaderMark?: Phaser.GameObjects.Text;
   private deadMarks: (Phaser.GameObjects.Text | undefined)[] = [];
   private moveHistory: { x: number; y: number; dir: number }[] = [];
   private isMoving = false;
@@ -192,7 +191,6 @@ export class FieldScene extends Phaser.Scene {
       state.posY * TILE_PX + TILE_PX / 2,
       partyTextureKey(leaderExtId, 'down')
     );
-    this.leaderMark = this.add.text(0, 0, '★', { fontSize: '10px', color: '#ffff64' }).setOrigin(0.5).setDepth(20);
     this.followerSprites = [];
     this.deadMarks = [];
     for (let i = 1; i < state.party.length; i++) {
@@ -409,6 +407,54 @@ export class FieldScene extends Phaser.Scene {
   // (以前はマス数分のImage GameObjectを個別生成しており、町72x56=4032マス等の
   // 大きな実マップで顕著な描画/更新コストになっていた。Tilemapなら
   // GameObject1個で済み、画面外のカリングもPhaser側に任せられる)
+  // 木(タイル17)の下地として使える「地面らしい」タイル種別。壁・水・溶岩等の
+  // 通行不可/特殊タイルは下地候補から除外する。
+  private static readonly GROUND_LIKE_TILES = new Set<number>([
+    TILE.DESERT,
+    TILE.CARPET,
+    TILE.STONE_FLOOR,
+    TILE.GRASS,
+    TILE.TALL_GRASS,
+    TILE.SAND,
+    TILE.FOREST,
+    TILE.MOUNTAIN,
+  ]);
+
+  // 単体の庭木(タイル17)は地面情報を持たない(1レイヤーの実マップデータ上は
+  // 「木」というタイルIDしか無く、その下がどんな地面かは記録されていない)。
+  // 一律に草地で塗りつぶすと、砂漠や洞窟等グラス以外の地形に生える木の周りまで
+  // 強制的に緑になってしまう不具合があったため、隣接する実在の地面タイルを
+  // 多数決で採用し、その地形に馴染む下地にする(周囲に地面らしいタイルが
+  // 無い場合のみ、これまで通り草地にフォールバックする)。
+  private resolveTreeGroundTile(x: number, y: number): number {
+    const w = this.map.widthTiles;
+    const h = this.map.heightTiles;
+    const counts = new Map<number, number>();
+    const offsets: [number, number][] = [
+      [0, -1],
+      [0, 1],
+      [-1, 0],
+      [1, 0],
+    ];
+    for (const [dx, dy] of offsets) {
+      const nx = x + dx;
+      const ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+      const neighborTile = this.map.tiles[ny][nx];
+      if (!FieldScene.GROUND_LIKE_TILES.has(neighborTile)) continue;
+      counts.set(neighborTile, (counts.get(neighborTile) ?? 0) + 1);
+    }
+    let best: number | null = null;
+    let bestCount = 0;
+    counts.forEach((count, tile) => {
+      if (count > bestCount) {
+        best = tile;
+        bestCount = count;
+      }
+    });
+    return best ?? TILE.GRASS;
+  }
+
   private drawMapTiles(): void {
     const w = this.map.widthTiles;
     const h = this.map.heightTiles;
@@ -418,11 +464,12 @@ export class FieldScene extends Phaser.Scene {
       for (let x = 0; x < w; x++) {
         const tileId = this.map.tiles[y][x];
         // 単体の庭木(タイル17)は、地面タイル1枚として塗りつぶすと隣接タイルとの
-        // 境界が不自然な緑の縁取りになってしまう。旧版もこれは地面(草地)の上に
-        // 立つ「物」として扱っていた実データがあるため、地面自体は草地として
-        // 描き、木そのものは drawTreeOverlays() で実素材のスプライトとして
-        // 上に重ねる(タイルの置き換えではなく物としての上書き)。
-        const baseTileId = tileId === TILE.TREE ? TILE.GRASS : tileId;
+        // 境界が不自然な縁取りになってしまう。旧版もこれは地面の上に立つ「物」
+        // として扱っていた実データがあるため、地面自体は周囲の地形に合わせた
+        // ものとして描き(resolveTreeGroundTile参照)、木そのものは
+        // drawTreeOverlays() で実素材のスプライトとして上に重ねる
+        // (タイルの置き換えではなく物としての上書き)。
+        const baseTileId = tileId === TILE.TREE ? this.resolveTreeGroundTile(x, y) : tileId;
         row.push(getAtlasFrameIndex(baseTileId, pickTileVariant(x, y)));
       }
       data.push(row);
@@ -470,6 +517,14 @@ export class FieldScene extends Phaser.Scene {
       return 'invisible';
     }
     if (id.includes('chest')) return 'obj_chest';
+    // obj_deco_*の一部は、旧版のdeco/フォルダにある実素材(短縮id)を流用できる
+    // (石灯籠→lantern_wall、鏡台→mirror_frame、肖像画→painting_portrait、
+    // 小さな噴水→fountain_large)。手続き生成のフォールバック(obj_deco、
+    // 灰色の丸)より優先して使う。
+    if (id === 'obj_deco_stone_lantern') return 'deco_lantern_wall';
+    if (id === 'obj_deco_dresser') return 'deco_mirror_frame';
+    if (id === 'obj_parents_relic') return 'deco_painting_portrait';
+    if (id === 'obj_deco_fountain_s' || id === 'obj_deco_fountain_l') return 'deco_fountain_large';
     if (
       id.startsWith('deco_') ||
       id.startsWith('obj_deco_') ||
@@ -480,9 +535,15 @@ export class FieldScene extends Phaser.Scene {
       return 'obj_deco';
     }
     if (id.includes('king')) return 'npc_king';
-    if (id.includes('guard') || id.includes('soldier')) return 'npc_guard';
+    // 宮廷の賢者/助言者(旧版のnpcSage)。「sage」というid断片を含まない
+    // npc_story_advisor等も対象に含める(名前が「宮廷賢者」であるため)。
+    if (id.includes('advisor') || id.includes('sage')) return 'npc_sage';
+    // 貴族・宮廷書記官(旧版のnpcNoble/npcNobleM)。
+    if (id.includes('noble')) return id.includes('_m') || id.endsWith('m') ? 'npc_noble_m' : 'npc_noble';
+    if (id.includes('maid')) return 'npc_maid';
+    if (id.includes('guard') || id.includes('soldier') || id.includes('veteran')) return 'npc_guard';
     if (id.includes('elder')) return 'npc_elder';
-    if (id.includes('priest') || id.includes('sage') || id === 'npc_class_change') return 'npc_elder';
+    if (id.includes('priest') || id === 'npc_class_change') return 'npc_elder';
     if (id.includes('merchant') || id.includes('shop')) return 'npc_merchant';
     if (id.includes('inn')) return 'npc_innkeeper';
     if (id.includes('child')) return 'npc_child';
@@ -520,7 +581,10 @@ export class FieldScene extends Phaser.Scene {
         sprite.setOrigin(0.5, 1);
         sprite.setPosition(npc.tileX * TILE_PX + TILE_PX / 2, npc.tileY * TILE_PX + TILE_PX);
       } else {
-        const scale = (TILE_PX * 0.9) / sprite.height;
+        // プレイヤーパーティー(renderPartySprites()、TILE_PX*1.35)と同じ
+        // 見た目の大きさに揃える(以前は0.9倍で縮小されており、NPCだけ
+        // 小さく見える不具合があった)。
+        const scale = (TILE_PX * 1.35) / sprite.height;
         sprite.setScale(scale);
       }
       sprite.setData('npc', npc);
@@ -637,7 +701,6 @@ export class FieldScene extends Phaser.Scene {
           this.deadMarks[i] = mark;
         }
         mark.setPosition(px, py).setVisible(true);
-        if (i === 0) this.leaderMark?.setVisible(false);
         return;
       }
       this.deadMarks[i]?.setVisible(false);
@@ -659,10 +722,6 @@ export class FieldScene extends Phaser.Scene {
       const scale = (TILE_PX * 1.35) / sprite.height;
       sprite.setScale(scale);
       sprite.setDepth(10 - i * 0.01); // 先頭ほど手前に描く
-
-      if (i === 0) {
-        this.leaderMark?.setPosition(px, py - sprite.displayHeight / 2 - 4).setVisible(true);
-      }
     });
   }
 
@@ -1088,6 +1147,9 @@ export class FieldScene extends Phaser.Scene {
           state.rulaDestinations[state.currentMapId] = { x: state.posX, y: state.posY, name: this.map.name };
           state.lastSavePos = { mapId: state.currentMapId, x: state.posX, y: state.posY };
           checkSQ10Unlock();
+          // 旧版のlocalStorage.setItem('gravity_quest_save', ...)を移植した
+          // 「ぼうけんのしょ」。タイトル画面から同じ進行状況に復帰できる。
+          saveAdventureBook();
         }
         const code = encodeSave();
         const formatted = formatPassword(code);
