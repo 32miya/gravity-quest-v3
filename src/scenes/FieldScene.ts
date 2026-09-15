@@ -504,27 +504,51 @@ export class FieldScene extends Phaser.Scene {
     }
   }
 
-  // NPCのidから見た目のテクスチャキーを決める。
-  // 旧版はnpc.idの部分文字列マッチによる巨大なディスパッチ(drawAnimatedNpcSprite等)で
-  // 種別ごとの実素材を出し分けていたが、ここではよく使われる主要な種別のみを
-  // 本物のローカル素材にマッピングし、残りは宝箱/装飾/汎用NPCの簡易マーカーで代用する。
-  private npcTextureKey(npc: TownNpc): string {
+  // 旧版のdrawAnimatedNpcSprite()(index.html 8918行〜)が種別ごとに前/横/後の
+  // 3方向実画像を持っていたのと同じ構成。前/後はそのまま、横(Side)は左向きの
+  // 絵を右向き時に水平反転して使い回す(旧版と同じ、drawAnimatedNpcSprite内の
+  // dir===3分岐)。
+  private static readonly NPC_DIRECTIONAL_TYPES: Record<string, { front: string; side: string; back: string }> = {
+    man: { front: 'npc_man_front', side: 'npc_man_side', back: 'npc_man_back' },
+    woman: { front: 'npc_woman_front', side: 'npc_woman_side', back: 'npc_woman_back' },
+    child: { front: 'npc_child_front', side: 'npc_child_side', back: 'npc_child_back' },
+    town: { front: 'npc_town_front', side: 'npc_town_side', back: 'npc_town_back' },
+    town_woman: { front: 'npc_town_woman_front', side: 'npc_town_woman_side', back: 'npc_town_woman_back' },
+    elder: { front: 'npc_elder_front', side: 'npc_elder_side', back: 'npc_elder_back' },
+    guard: { front: 'npc_guard_front', side: 'npc_guard_side', back: 'npc_guard_back' },
+    king: { front: 'npc_king_front', side: 'npc_king_side', back: 'npc_king_back' },
+    merchant: { front: 'npc_merchant_front', side: 'npc_merchant_side', back: 'npc_merchant_back' },
+    innkeeper: { front: 'npc_innkeeper_front', side: 'npc_innkeeper_side', back: 'npc_innkeeper_back' },
+    maid: { front: 'npc_maid_front', side: 'npc_maid_side', back: 'npc_maid_back' },
+    maid_b: { front: 'npc_maid_b_front', side: 'npc_maid_b_side', back: 'npc_maid_b_back' },
+    noble: { front: 'npc_noble_front', side: 'npc_noble_side', back: 'npc_noble_back' },
+    noble_m: { front: 'npc_noble_m_front', side: 'npc_noble_m_side', back: 'npc_noble_m_back' },
+    sage: { front: 'npc_sage_front', side: 'npc_sage_side', back: 'npc_sage_back' },
+    vetsage: { front: 'npc_vetsage_front', side: 'npc_vetsage_side', back: 'npc_vetsage_back' },
+  };
+
+  // NPCのidから見た目を決める。装飾/宝箱/神父/カジノ等は昔から静止した単一画像
+  // (旧版でも方向別素材を持たない)、それ以外の「人物」は上のNPC_DIRECTIONAL_TYPES
+  // にある前/横/後の実素材を使い、移動方向に応じて出し分ける
+  // (旧版のdrawAnimatedNpcSprite()と同じ体験。以前は前向き1枚だけを使い回して
+  // いたため、NPCが左右/上に歩いても表情が変わらず不自然だった)。
+  private resolveNpcVisual(npc: TownNpc): { type: string } | { key: string } {
     const id = npc.id.toLowerCase();
-    if (this.textures.exists(npc.id)) return npc.id; // npc_elder/npc_guard等、id自体がキーと一致
+    if (this.textures.exists(npc.id)) return { key: npc.id }; // npc_elder/npc_guard等、id自体がキーと一致
     // 大型装飾(石像/噴水等)の当たり判定確保だけを目的にした完全無描画id
     // (旧版でも何も描画しない、index.html該当分岐で確認済み)。
     if (id === 'obj_fill' || id === 'obj_statue_foot' || id === 'obj_flower_fill' || id === 'obj_fountain_fill') {
-      return 'invisible';
+      return { key: 'invisible' };
     }
-    if (id.includes('chest')) return 'obj_chest';
+    if (id.includes('chest')) return { key: 'obj_chest' };
     // obj_deco_*の一部は、旧版のdeco/フォルダにある実素材(短縮id)を流用できる
     // (石灯籠→lantern_wall、鏡台→mirror_frame、肖像画→painting_portrait、
     // 小さな噴水→fountain_large)。手続き生成のフォールバック(obj_deco、
     // 灰色の丸)より優先して使う。
-    if (id === 'obj_deco_stone_lantern') return 'deco_lantern_wall';
-    if (id === 'obj_deco_dresser') return 'deco_mirror_frame';
-    if (id === 'obj_parents_relic') return 'deco_painting_portrait';
-    if (id === 'obj_deco_fountain_s' || id === 'obj_deco_fountain_l') return 'deco_fountain_large';
+    if (id === 'obj_deco_stone_lantern') return { key: 'deco_lantern_wall' };
+    if (id === 'obj_deco_dresser') return { key: 'deco_mirror_frame' };
+    if (id === 'obj_parents_relic') return { key: 'deco_painting_portrait' };
+    if (id === 'obj_deco_fountain_s' || id === 'obj_deco_fountain_l') return { key: 'deco_fountain_large' };
     if (
       id.startsWith('deco_') ||
       id.startsWith('obj_deco_') ||
@@ -532,24 +556,28 @@ export class FieldScene extends Phaser.Scene {
       id === 'obj_bed' ||
       id.startsWith('obj_bookshelf')
     ) {
-      return 'obj_deco';
+      return { key: 'obj_deco' };
     }
-    if (id.includes('king')) return 'npc_king';
+    // 神父(旧版のexternalImages['priest']、方向別素材を持たない単一の実画像)。
+    if (id.includes('priest')) return { key: 'npc_priest' };
+    if (id.includes('king')) return { type: 'king' };
+    // 宮廷の熟練賢者(旧版のnpcVetSage)。「sage」を含む前に判定する。
+    if (id.includes('vetsage') || id.includes('vet_sage')) return { type: 'vetsage' };
     // 宮廷の賢者/助言者(旧版のnpcSage)。「sage」というid断片を含まない
     // npc_story_advisor等も対象に含める(名前が「宮廷賢者」であるため)。
-    if (id.includes('advisor') || id.includes('sage')) return 'npc_sage';
+    if (id.includes('advisor') || id.includes('sage')) return { type: 'sage' };
     // 貴族・宮廷書記官(旧版のnpcNoble/npcNobleM)。
-    if (id.includes('noble')) return id.includes('_m') || id.endsWith('m') ? 'npc_noble_m' : 'npc_noble';
-    if (id.includes('maid')) return 'npc_maid';
-    if (id.includes('guard') || id.includes('soldier') || id.includes('veteran')) return 'npc_guard';
-    if (id.includes('elder')) return 'npc_elder';
-    if (id.includes('priest') || id === 'npc_class_change') return 'npc_elder';
-    if (id.includes('merchant') || id.includes('shop')) return 'npc_merchant';
-    if (id.includes('inn')) return 'npc_innkeeper';
-    if (id.includes('child')) return 'npc_child';
-    if (id.includes('woman')) return 'npc_woman';
-    if (id.includes('man')) return 'npc_man';
-    return 'npc_town';
+    if (id.includes('noble')) return { type: id.includes('_m') || id.endsWith('m') ? 'noble_m' : 'noble' };
+    // 侍女(旧版のnpcMaidA/npcMaidB)。
+    if (id.includes('maid')) return { type: id.includes('_b') || id.endsWith('b') ? 'maid_b' : 'maid' };
+    if (id.includes('guard') || id.includes('soldier') || id.includes('veteran')) return { type: 'guard' };
+    if (id.includes('elder') || id === 'npc_class_change') return { type: 'elder' };
+    if (id.includes('merchant') || id.includes('shop')) return { type: 'merchant' };
+    if (id.includes('inn')) return { type: 'innkeeper' };
+    if (id.includes('child')) return { type: 'child' };
+    if (id.includes('woman')) return { type: 'woman' };
+    if (id.includes('man')) return { type: 'man' };
+    return { type: 'town' };
   }
 
   // 撃破済みボスNPCの識別キー(マップID+座標)。旧版はpartyData.flags経由で
@@ -567,7 +595,8 @@ export class FieldScene extends Phaser.Scene {
   private drawNpcs(): void {
     this.npcSpriteMap.clear();
     this.map.npcs.filter((npc) => this.isNpcActive(npc)).forEach((npc) => {
-      const texKey = this.npcTextureKey(npc);
+      const visual = this.resolveNpcVisual(npc);
+      const texKey = 'type' in visual ? FieldScene.NPC_DIRECTIONAL_TYPES[visual.type].front : visual.key;
       const sprite = this.add.sprite(npc.tileX * TILE_PX + TILE_PX / 2, npc.tileY * TILE_PX + TILE_PX / 2, texKey);
       // 石像/本棚/街灯/井戸/垂れ幕等、タイルより縦長の装飾は旧版と同じく
       // 中央寄せではなく下端基準で配置する(地面から生えて見えるように)。
@@ -588,6 +617,7 @@ export class FieldScene extends Phaser.Scene {
         sprite.setScale(scale);
       }
       sprite.setData('npc', npc);
+      if ('type' in visual) sprite.setData('npcVisualType', visual.type);
       this.npcSpriteMap.set(npc, sprite);
     });
   }
@@ -655,10 +685,22 @@ export class FieldScene extends Phaser.Scene {
       }
       if (!moved) return;
       const [nx, ny] = moved;
+      const dx = nx - npc.tileX;
+      const dy = ny - npc.tileY;
       npc.tileX = nx;
       npc.tileY = ny;
       const sprite = this.npcSpriteMap.get(npc);
       if (sprite) {
+        // 旧版のdrawAnimatedNpcSprite()と同じく、移動方向に応じて前/横(反転)/後の
+        // 実素材へ差し替える(以前は前向き1枚のまま歩いていた不具合の修正)。
+        const visualType = sprite.getData('npcVisualType') as string | undefined;
+        if (visualType) {
+          const types = FieldScene.NPC_DIRECTIONAL_TYPES[visualType];
+          const key = dy > 0 ? types.front : dy < 0 ? types.back : types.side;
+          sprite.setTexture(key);
+          sprite.setFlipX(dx > 0);
+          sprite.setScale((TILE_PX * 1.35) / sprite.frame.height);
+        }
         this.tweens.add({
           targets: sprite,
           x: nx * TILE_PX + TILE_PX / 2,

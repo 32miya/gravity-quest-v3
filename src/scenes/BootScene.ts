@@ -44,23 +44,35 @@ export class BootScene extends Phaser.Scene {
     // 必要になったシーンでその場読み込みする方式にしている。
     AudioManager.preloadSe(this);
 
-    this.load.image('npc_elder', 'assets/images/npc_elder.png');
-    this.load.image('npc_guard', 'assets/images/npc_guard.png');
-    this.load.image('npc_man', 'assets/images/npc_man.png');
-    this.load.image('npc_woman', 'assets/images/npc_woman.png');
-    this.load.image('npc_child', 'assets/images/npc_child.png');
-    this.load.image('npc_town', 'assets/images/npc_town.png');
-    this.load.image('npc_merchant', 'assets/images/npc_merchant.png');
-    this.load.image('npc_king', 'assets/images/npc_king.png');
-    this.load.image('npc_innkeeper', 'assets/images/npc_innkeeper.png');
-    this.load.image('npc_town_woman', 'assets/images/npc_town_woman.png');
-    // 宮廷の賢者/貴族/侍女(旧版のnpcSage/npcNoble/npcNobleM/npcMaidA、
-    // index.html 2343〜2354行付近の実画像)。以前は該当するidの分岐が無く
-    // 汎用のnpc_townに落ちていたため、城が賑やかに見えなかった不具合の対応。
-    this.load.image('npc_sage', 'assets/images/npc_sage.jpg');
-    this.load.image('npc_noble', 'assets/images/npc_noble.jpg');
-    this.load.image('npc_noble_m', 'assets/images/npc_noble_m.jpg');
-    this.load.image('npc_maid', 'assets/images/npc_maid.jpg');
+    // 町/城のNPC(旧版のdrawAnimatedNpcSprite()、index.html 8918行〜が持つ
+    // 前/横/後の3方向実画像)。以前は前向き1枚だけを移植していたため、NPCが
+    // 歩いても向きが変わらない不具合があった。ここで全種別・全方向を
+    // まとめて読み込む(FieldScene.NPC_DIRECTIONAL_TYPESと対応)。
+    const NPC_TYPE_KEYS = [
+      'man',
+      'woman',
+      'child',
+      'town',
+      'town_woman',
+      'elder',
+      'guard',
+      'king',
+      'merchant',
+      'innkeeper',
+      'maid',
+      'maid_b',
+      'noble',
+      'noble_m',
+      'sage',
+      'vetsage',
+    ];
+    NPC_TYPE_KEYS.forEach((type) => {
+      (['front', 'side', 'back'] as const).forEach((part) => {
+        this.load.image(`npc_${type}_${part}`, `assets/images/npc_${type}_${part}.png`);
+      });
+    });
+    // 神父(旧版のexternalImages['priest']、方向別素材を持たない単一の実画像)。
+    this.load.image('npc_priest', 'assets/images/npc_priest.png');
     // カジノのバニーガール(旧版のexternalImages['bunnyGirl']、実際に専用画像が
     // 割り当てられていた)。取得・検証した上でローカル資産化した。
     this.load.image('npc_casino_bunny', 'assets/images/npc_casino_bunny.png');
