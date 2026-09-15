@@ -187,24 +187,24 @@ export class BattleScene extends Phaser.Scene {
     const bottomH = BattleScene.BOTTOM_BAND_H;
     const margin = BattleScene.MARGIN;
 
-    // 敵の配置(旧版のupdateEnemiesDisplay()、cnt<=3の単列フレックス相当を簡略移植)。
-    // 上部のパーティー帯・下部のメッセージ/コマンド帯を避けた中央領域に収める。
+    // 敵の配置(旧版の#enemies-area{align-items:flex-end}、cnt<=3の単列
+    // フレックス相当を簡略移植)。宙に浮いて見えないよう、敵の足元を
+    // メッセージ/コマンド帯のすぐ上(旧版と同じ「地面に立つ」位置関係)に
+    // 揃え、そこから上方向に積み上げる形で配置する。
     const n = this.enemies.length;
     const baseScale = width * (n === 1 ? 0.34 : n === 2 ? 0.28 : n === 3 ? 0.22 : 0.19);
-    const enemyAreaTop = topH;
-    const enemyAreaBottom = height - bottomH;
-    const y = enemyAreaTop + (enemyAreaBottom - enemyAreaTop) * 0.42;
+    const enemyBaseline = height - bottomH - 20;
     this.enemies.forEach((enemy, i) => {
       const x = (width / (n + 1)) * (i + 1);
-      const sprite = this.add.sprite(x, y, enemy.def.id);
+      const sprite = this.add.sprite(x, enemyBaseline, enemy.def.id).setOrigin(0.5, 1);
       sprite.setScale(baseScale / sprite.width);
-      const halfH = sprite.displayHeight / 2;
+      const h = sprite.displayHeight;
       enemy.sprite = sprite;
       enemy.nameText = this.add
-        .text(x, y - halfH - 14, enemy.displayName, { fontSize: n > 2 ? '12px' : '14px', color: '#ffffff' })
+        .text(x, enemyBaseline - h - 14, enemy.displayName, { fontSize: n > 2 ? '12px' : '14px', color: '#ffffff' })
         .setOrigin(0.5);
       enemy.hpText = this.add
-        .text(x, y + halfH + 12, '', { fontSize: '11px', color: '#ffffff' })
+        .text(x, enemyBaseline + 12, '', { fontSize: '11px', color: '#ffffff' })
         .setOrigin(0.5);
     });
 
@@ -714,8 +714,10 @@ export class BattleScene extends Phaser.Scene {
     const { width, height } = this.scale;
     if (isMonsterTargetedSpell(spell)) {
       const targets = singleTarget ? [singleTarget] : this.aliveEnemies();
+      // 敵スプライトはorigin(0.5,1)(足元基準)のため、エフェクトは見た目の
+      // 中心(足元からdisplayHeight/2上)に発生させる。
       const cx = targets.reduce((s, e) => s + e.sprite.x, 0) / Math.max(1, targets.length);
-      const cy = targets.reduce((s, e) => s + e.sprite.y, 0) / Math.max(1, targets.length);
+      const cy = targets.reduce((s, e) => s + (e.sprite.y - e.sprite.displayHeight / 2), 0) / Math.max(1, targets.length);
       playSpellEffect(this, spell, cx, cy, () => this.resolveSpellEffect(actor, spell, singleTarget));
     } else {
       playSpellEffect(this, spell, width * 0.28, height * 0.48 + 20, () => this.resolveSpellEffect(actor, spell, singleTarget));
