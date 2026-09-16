@@ -588,7 +588,7 @@ export class FieldScene extends Phaser.Scene {
   // にある前/横/後の実素材を使い、移動方向に応じて出し分ける
   // (旧版のdrawAnimatedNpcSprite()と同じ体験。以前は前向き1枚だけを使い回して
   // いたため、NPCが左右/上に歩いても表情が変わらず不自然だった)。
-  private resolveNpcVisual(npc: TownNpc): { type: string } | { key: string } {
+  private resolveNpcVisual(npc: TownNpc): { type: string } | { key: string; tint?: number } {
     const id = npc.id.toLowerCase();
     // DECO_REAL_IMAGEにあるものは、同名の手続き生成テクスチャが既に存在する
     // 場合でも実素材を優先する(以前は下のexists()判定に先に一致してしまい
@@ -611,6 +611,11 @@ export class FieldScene extends Phaser.Scene {
     }
     // 神父(旧版のexternalImages['priest']、方向別素材を持たない単一の実画像)。
     if (id.includes('priest')) return { key: 'npc_priest' };
+    // 転職の神父(ダーマ神殿、npc_class_change)。旧版index.html 11422〜11428行では
+    // 常にexternalImages['priest']をhue-rotate(150deg) saturate(2) brightness(1.2)
+    // フィルタで描画しており、elder(老人)画像は一切使われない。Phaserにhue-rotate
+    // 相当の機能は無いため、フィルタ適用後の代表色を実測しsetTintで近似する。
+    if (id === 'npc_class_change') return { key: 'npc_priest', tint: 0x6f7914 };
     if (id.includes('king')) return { type: 'king' };
     // 宮廷の熟練賢者(旧版のnpcVetSage)。「sage」を含む前に判定する。
     if (id.includes('vetsage') || id.includes('vet_sage')) return { type: 'vetsage' };
@@ -622,7 +627,7 @@ export class FieldScene extends Phaser.Scene {
     // 侍女(旧版のnpcMaidA/npcMaidB)。
     if (id.includes('maid')) return { type: id.includes('_b') || id.endsWith('b') ? 'maid_b' : 'maid' };
     if (id.includes('guard') || id.includes('soldier') || id.includes('veteran')) return { type: 'guard' };
-    if (id.includes('elder') || id === 'npc_class_change') return { type: 'elder' };
+    if (id.includes('elder')) return { type: 'elder' };
     if (id.includes('merchant') || id.includes('shop')) return { type: 'merchant' };
     if (id.includes('inn')) return { type: 'innkeeper' };
     if (id.includes('child')) return { type: 'child' };
@@ -670,6 +675,7 @@ export class FieldScene extends Phaser.Scene {
         const scale = (TILE_PX * 1.35) / sprite.height;
         sprite.setScale(scale);
       }
+      if (!('type' in visual) && visual.tint !== undefined) sprite.setTint(visual.tint);
       sprite.setData('npc', npc);
       if ('type' in visual) sprite.setData('npcVisualType', visual.type);
       this.npcSpriteMap.set(npc, sprite);
