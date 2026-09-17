@@ -35,6 +35,20 @@ npm run preview       # dist/ をローカルサーバーで配信。表示さ�
 `dist/index.html`をダブルクリックするのではなく、必ず`npm run preview`
 (または他の静的サーバー、例: `npx serve dist`)経由で開いてください。
 
+### 単一HTML版(ローカルサーバー不要、ダブルクリックで起動可)
+
+旧版(単一HTMLファイル版)と同じ「ダブルクリックで即プレイ」を実現したい場合、
+画像/音声/マップデータを全てdata:URIとして1つのHTMLに埋め込んだ単一ファイルを
+生成できる。全素材埋め込みのため出力は約90MBあるが、`npm run dev`/`npm run build`
+の通常ワークフローには一切影響しない。
+
+```bash
+npm run build:single   # dist-single/index.html を生成(数秒)
+```
+
+`dist-single/index.html`単体をどこにコピーしても、`file://`として直接
+ダブルクリックで開くだけで動く(他のファイルへの依存なし)。
+
 ## 開発
 
 ```bash
