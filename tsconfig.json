@@ -14,6 +14,14 @@
     "moduleDetection": "force",
     "noEmit": true,
 
+    /* 単一HTMLビルド(npm run build:single)用のマニフェスト差し替え。
+       tscはvite.config.tsのresolve.aliasを知らないため、型チェック目的で
+       常に空実装(src/util/emptyAssetManifest.ts)を指す。実際の実行時解決は
+       Vite側のaliasが担う(SINGLE_FILE=1時のみ生成済みマニフェストに差し替え)。 */
+    "paths": {
+      "@generated/assetManifest": ["./src/util/emptyAssetManifest.ts"]
+    },
+
     /* Linting */
     "noUnusedLocals": true,
     "noUnusedParameters": true,

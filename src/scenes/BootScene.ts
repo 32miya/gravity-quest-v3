@@ -8,6 +8,7 @@ import { SUBQUEST_MONSTERS } from '../data/subquests';
 import { AudioManager } from '../audio/AudioManager';
 import { PARTY_EXT_IDS, partyTextureKey } from '../data/partySprites';
 import { DECO_ASSET_NAMES, EXTRA_DECO_ASSET_NAMES } from '../data/decoAssets';
+import { assetUrl } from '../util/assetManifest';
 import type { RawMapFile } from '../data/types';
 
 const BATTLE_BG_KEYS = ['default', 'demon', 'dungeon', 'tower', 'desert', 'mountain', 'snow', 'forest_day', 'forest_night', 'sea', 'final'];
@@ -68,20 +69,20 @@ export class BootScene extends Phaser.Scene {
     ];
     NPC_TYPE_KEYS.forEach((type) => {
       (['front', 'side', 'back'] as const).forEach((part) => {
-        this.load.image(`npc_${type}_${part}`, `assets/images/npc_${type}_${part}.png`);
+        this.load.image(`npc_${type}_${part}`, assetUrl(`assets/images/npc_${type}_${part}.png`));
       });
     });
     // 神父(旧版のexternalImages['priest']、方向別素材を持たない単一の実画像)。
-    this.load.image('npc_priest', 'assets/images/npc_priest.png');
+    this.load.image('npc_priest', assetUrl('assets/images/npc_priest.png'));
     // 武器屋/道具屋の店主(旧版のexternalImages['weaponShop']/['itemShop']、
     // 方向別素材を持たない単一の実画像)。多数の町のnpc_weapon_shop_*/
     // npc_item_shop_*/npc_bazaar_*/npc_market_*等が汎用のnpcMerchant
     // (行商人)画像ではなくこちらの専用画像で描画される。
-    this.load.image('npc_weapon_shop', 'assets/images/npc_weapon_shop.png');
-    this.load.image('npc_item_shop', 'assets/images/npc_item_shop.png');
+    this.load.image('npc_weapon_shop', assetUrl('assets/images/npc_weapon_shop.png'));
+    this.load.image('npc_item_shop', assetUrl('assets/images/npc_item_shop.png'));
     // カジノのバニーガール(旧版のexternalImages['bunnyGirl']、実際に専用画像が
     // 割り当てられていた)。取得・検証した上でローカル資産化した。
-    this.load.image('npc_casino_bunny', 'assets/images/npc_casino_bunny.png');
+    this.load.image('npc_casino_bunny', assetUrl('assets/images/npc_casino_bunny.png'));
 
     // 旧版のwindow.MONSTER_DATABASE(33体)+特殊エンカウント専用モンスターを
     // 実機起動して取得し、画像はCDN/埋め込みBase64から一度取得してローカル保存した
@@ -89,7 +90,7 @@ export class BootScene extends Phaser.Scene {
     // monster.id と一致させ、m01/m02のような別名エントリは同じ画像を再利用する。
     const uniqueMonsterIds = new Set(Object.values(MONSTERS).map((m) => m.id));
     uniqueMonsterIds.forEach((id) => {
-      this.load.image(id, `assets/monsters/${id}.png`);
+      this.load.image(id, assetUrl(`assets/monsters/${id}.png`));
     });
 
     // ボスNPC(src/data/bosses.ts参照)。実素材のある大半はpreloadし、
@@ -105,52 +106,52 @@ export class BootScene extends Phaser.Scene {
     ]);
     Object.keys(BOSSES).forEach((id) => {
       if (WARDEN_IDS.has(id) || id === 'boss_secret_traveler') return;
-      this.load.image(id, `assets/bosses/${id}.png`);
+      this.load.image(id, assetUrl(`assets/bosses/${id}.png`));
     });
-    this.load.image('boss_secret_traveler', 'assets/bosses/boss_trial_phantom.png');
-    this.load.image('boss_maou', 'assets/bosses/boss_maou.png');
-    this.load.image('boss_maou_final', 'assets/bosses/boss_maou.png');
-    this.load.image('boss_gura_final', 'assets/bosses/boss_maou.png');
-    this.load.image('boss_sky', 'assets/bosses/boss_sky.png');
+    this.load.image('boss_secret_traveler', assetUrl('assets/bosses/boss_trial_phantom.png'));
+    this.load.image('boss_maou', assetUrl('assets/bosses/boss_maou.png'));
+    this.load.image('boss_maou_final', assetUrl('assets/bosses/boss_maou.png'));
+    this.load.image('boss_gura_final', assetUrl('assets/bosses/boss_maou.png'));
+    this.load.image('boss_sky', assetUrl('assets/bosses/boss_sky.png'));
 
     // サブクエスト専用モンスター(src/data/subquests.ts参照)。
-    Object.keys(SUBQUEST_MONSTERS).forEach((id) => this.load.image(id, `assets/bosses/${id}.png`));
+    Object.keys(SUBQUEST_MONSTERS).forEach((id) => this.load.image(id, assetUrl(`assets/bosses/${id}.png`)));
 
     // 旧版を実機起動しCDN取得+手続き生成+maps_override.js適用まで完了させた
     // 最終状態のexternalMapDataをダンプ・変換した本物のマップデータ(184枚中172枚。
     // 45x405/405x45の大海原パディング用12枚はNPC/出口が0件のため今回は対象外)。
-    this.load.json('maps', 'data/maps.json');
+    this.load.json('maps', assetUrl('data/maps.json'));
 
     // 「ちず」で表示する一枚絵の世界地図(旧版がローカルに保持していた実画像)。
-    this.load.image('worldmap', 'assets/images/worldmap.jpg');
+    this.load.image('worldmap', assetUrl('assets/images/worldmap.jpg'));
 
     // プロローグ等の「巻物風ナレーション」で使う西洋の古文書風背景
     // (旧版がローカルに保持していた実画像、index.html 8703行)。
-    this.load.image('narration_bg', 'assets/images/narration_bg.jpg');
+    this.load.image('narration_bg', assetUrl('assets/images/narration_bg.jpg'));
 
     // パーティメンバーの実素材(全11職業×up/down/side、src/data/partySprites.ts参照)。
     PARTY_EXT_IDS.forEach((extId) => {
       (['up', 'down', 'side'] as const).forEach((part) => {
-        this.load.image(partyTextureKey(extId, part), `assets/party/${extId}_${part}.png`);
+        this.load.image(partyTextureKey(extId, part), assetUrl(`assets/party/${extId}_${part}.png`));
       });
     });
 
     // 装飾オブジェクト(deco_*、旧版のdeco/フォルダの実画像175枚、
     // src/data/decoAssets.ts参照)。
     DECO_ASSET_NAMES.forEach((name) => {
-      this.load.image(`deco_${name}`, `assets/deco/${name}.png`);
+      this.load.image(`deco_${name}`, assetUrl(`assets/deco/${name}.png`));
     });
     // 個々のオブジェクト専用の実画像(旧版のexternalImages['decoXxxGQ']、
     // src/data/decoAssets.ts EXTRA_DECO_ASSET_NAMES参照)。
     EXTRA_DECO_ASSET_NAMES.forEach((name) => {
-      this.load.image(`deco_${name}`, `assets/deco/${name}.png`);
+      this.load.image(`deco_${name}`, assetUrl(`assets/deco/${name}.png`));
     });
 
     // バトル背景(旧版executeBattle()のbgUrl解決ロジック、
     // src/data/battleBackgrounds.ts参照)。雪原/森(昼夜)/海上はローカル実画像、
     // それ以外は旧版が使うCDN実画像をそのまま取得・ローカル資産化した。
     BATTLE_BG_KEYS.forEach((key) => {
-      this.load.image(`battle_bg_${key}`, `assets/battle_bg/${key}.${BATTLE_BG_EXT[key] ?? 'jpeg'}`);
+      this.load.image(`battle_bg_${key}`, assetUrl(`assets/battle_bg/${key}.${BATTLE_BG_EXT[key] ?? 'jpeg'}`));
     });
   }
 

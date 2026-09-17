@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { isFieldLikeMapId } from '../data/tileIds';
+import { assetUrl } from '../util/assetManifest';
 
 // 旧版のAudioManager/updateBGM()を移植したもの。旧版はBGM/SEとも全てローカル
 // 音源(audio/配下、CDN非依存)だったため、そのまま同じファイルを使える。
@@ -129,7 +130,7 @@ class AudioManagerImpl {
 
   preloadSe(scene: Phaser.Scene): void {
     this.captureSoundManager(scene);
-    Object.entries(SE_FILES).forEach(([key, file]) => scene.load.audio('se_' + key, `assets/audio/${file}`));
+    Object.entries(SE_FILES).forEach(([key, file]) => scene.load.audio('se_' + key, assetUrl(`assets/audio/${file}`)));
   }
 
   playSe(scene: Phaser.Scene, key: string): void {
@@ -176,7 +177,7 @@ class AudioManagerImpl {
       return;
     }
     this.loadingBgmKey = key;
-    scene.load.audio(soundKey, `assets/audio/${file}`);
+    scene.load.audio(soundKey, assetUrl(`assets/audio/${file}`));
     scene.load.once(`filecomplete-audio-${soundKey}`, () => {
       this.loadingBgmKey = null;
       // ロード完了までの間に別のBGM要求で上書きされていたら再生しない

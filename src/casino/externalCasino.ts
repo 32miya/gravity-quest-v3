@@ -13,6 +13,8 @@
 // 確認した上で、その要素を対象にしたMutationObserver + 変数ポーリングの
 // 二重の仕組みで検出し、postMessageで親(v3側)に伝える。
 
+import { assetUrl } from '../util/assetManifest';
+
 const CASINO_LOCAL_PATH = 'assets/casino/graler.html';
 const CASINO_GAME_H = 900;
 const CASINO_BAR_H = 44;
@@ -26,7 +28,7 @@ export function openExternalCasino(initialGold: number, onGoldChange: (gold: num
   void (async () => {
     let casinoSrc = CASINO_LOCAL_PATH;
     try {
-      const res = await fetch(CASINO_LOCAL_PATH);
+      const res = await fetch(assetUrl(CASINO_LOCAL_PATH));
       let casinoHtml = await res.text();
       const initG = initialGold;
       // ゲーム内の所持金変数(credits)の初期値をプレイヤーの実際の所持金に置き換える。
