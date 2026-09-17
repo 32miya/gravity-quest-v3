@@ -354,10 +354,14 @@ export class FieldScene extends Phaser.Scene {
       .setAlpha(0);
     const scale = Math.min(width / this.narrationImage.width, height / this.narrationImage.height);
     this.narrationImage.setScale(scale);
-    // 旧版のCSS(bottom:16%; left:13%; width:74%; max-height:62%)に合わせ、
-    // 額縁の内側の余白部分(縦22%〜84%)の中央に文章を大きめに表示する。
+    // 旧版のCSS(bottom:16%; left:13%; width:74%; max-height:62%)では、
+    // top未指定・bottom固定によりボックスは下端(84%)を基準に内容量に応じて
+    // 上へ伸びる(中央固定ではない)。以前はY座標を額縁内側の中央(53%)に
+    // 固定していたため、1〜4行程度の短いページでは上下に大きな空白ができ、
+    // 「テキストが背景に対して少なくバランスが悪い」という指摘の原因になって
+    // いた。旧版と同じくorigin(0.5,1)で下端(84%)を基準に上へ伸ばす形にする。
     this.narrationText = this.add
-      .text(width / 2, height * 0.53, '', {
+      .text(width / 2, height * 0.84, '', {
         fontSize: '15px',
         color: '#3a2a18',
         fontFamily: 'Georgia, serif',
@@ -365,7 +369,7 @@ export class FieldScene extends Phaser.Scene {
         lineSpacing: 10,
         align: 'center',
       })
-      .setOrigin(0.5, 0.5)
+      .setOrigin(0.5, 1)
       .setScrollFactor(0)
       .setDepth(201)
       .setAlpha(0);
