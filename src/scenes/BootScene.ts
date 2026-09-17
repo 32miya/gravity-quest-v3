@@ -73,6 +73,12 @@ export class BootScene extends Phaser.Scene {
     });
     // 神父(旧版のexternalImages['priest']、方向別素材を持たない単一の実画像)。
     this.load.image('npc_priest', 'assets/images/npc_priest.png');
+    // 武器屋/道具屋の店主(旧版のexternalImages['weaponShop']/['itemShop']、
+    // 方向別素材を持たない単一の実画像)。多数の町のnpc_weapon_shop_*/
+    // npc_item_shop_*/npc_bazaar_*/npc_market_*等が汎用のnpcMerchant
+    // (行商人)画像ではなくこちらの専用画像で描画される。
+    this.load.image('npc_weapon_shop', 'assets/images/npc_weapon_shop.png');
+    this.load.image('npc_item_shop', 'assets/images/npc_item_shop.png');
     // カジノのバニーガール(旧版のexternalImages['bunnyGirl']、実際に専用画像が
     // 割り当てられていた)。取得・検証した上でローカル資産化した。
     this.load.image('npc_casino_bunny', 'assets/images/npc_casino_bunny.png');

@@ -592,7 +592,9 @@ export class FieldScene extends Phaser.Scene {
   // にある前/横/後の実素材を使い、移動方向に応じて出し分ける
   // (旧版のdrawAnimatedNpcSprite()と同じ体験。以前は前向き1枚だけを使い回して
   // いたため、NPCが左右/上に歩いても表情が変わらず不自然だった)。
-  private resolveNpcVisual(npc: TownNpc): { type: string } | { key: string; tint?: number } {
+  private resolveNpcVisual(
+    npc: TownNpc
+  ): { type: string } | { key: string; tint?: number; scale?: number; person?: boolean } {
     const id = npc.id.toLowerCase();
     // DECO_REAL_IMAGEにあるものは、同名の手続き生成テクスチャが既に存在する
     // 場合でも実素材を優先する(以前は下のexists()判定に先に一致してしまい
@@ -614,12 +616,15 @@ export class FieldScene extends Phaser.Scene {
       return { key: 'obj_deco' };
     }
     // 神父(旧版のexternalImages['priest']、方向別素材を持たない単一の実画像)。
-    if (id.includes('priest')) return { key: 'npc_priest' };
+    // 縦長の肖像画(96x200、高さ/幅比2.08)のため、下のisTallDeco判定に
+    // person:trueで除外を伝え、装飾用の縮小スケールが誤って適用されない
+    // ようにする。
+    if (id.includes('priest')) return { key: 'npc_priest', person: true };
     // 転職の神父(ダーマ神殿、npc_class_change)。旧版index.html 11422〜11428行では
     // 常にexternalImages['priest']をhue-rotate(150deg) saturate(2) brightness(1.2)
     // フィルタで描画しており、elder(老人)画像は一切使われない。Phaserにhue-rotate
     // 相当の機能は無いため、フィルタ適用後の代表色を実測しsetTintで近似する。
-    if (id === 'npc_class_change') return { key: 'npc_priest', tint: 0x6f7914 };
+    if (id === 'npc_class_change') return { key: 'npc_priest', tint: 0x6f7914, person: true };
     if (id.includes('king')) return { type: 'king' };
     // 宮廷の熟練賢者(旧版のnpcVetSage)。「sage」を含む前に判定する。
     if (id.includes('vetsage') || id.includes('vet_sage')) return { type: 'vetsage' };
@@ -632,7 +637,19 @@ export class FieldScene extends Phaser.Scene {
     if (id.includes('maid')) return { type: id.includes('_b') || id.endsWith('b') ? 'maid_b' : 'maid' };
     if (id.includes('guard') || id.includes('soldier') || id.includes('veteran')) return { type: 'guard' };
     if (id.includes('elder')) return { type: 'elder' };
-    if (id.includes('merchant') || id.includes('shop')) return { type: 'merchant' };
+    // 武器屋/バザール/市場の店主(旧版のexternalImages['weaponShop']、
+    // drawLargeSpriteLocal()で通常の人物(48px)より大きい64pxで描画される)。
+    // 「shop」を含むという理由だけで下のnpcMerchant(行商人)判定に落ちない
+    // よう、item_shopより先に判定する。
+    if (id.includes('weapon_shop') || id.includes('bazaar') || id.includes('market') || id === 'npc_strong_weapon_shop') {
+      return { key: 'npc_weapon_shop', scale: 64 / 48, person: true };
+    }
+    // 道具屋の店主(旧版のexternalImages['itemShop']、方向別素材を持たない
+    // 単一の実画像)。
+    if (id.includes('item_shop') || id.includes('shop') || id === 'npc_border_shop') {
+      return { key: 'npc_item_shop', person: true };
+    }
+    if (id.includes('merchant')) return { type: 'merchant' };
     if (id.includes('inn')) return { type: 'innkeeper' };
     if (id.includes('child')) return { type: 'child' };
     if (id.includes('woman')) return { type: 'woman' };
@@ -662,10 +679,12 @@ export class FieldScene extends Phaser.Scene {
       // 中央寄せではなく下端基準で配置する(地面から生えて見えるように)。
       // アスペクト比(高さ/幅)が明らかに縦長なテクスチャを判定基準にすることで、
       // 個々のid列挙に頼らず新しい装飾テクスチャを追加しても自動的に対応する。
-      // ただし人物系(directional)は常に人物用スケールを使う。宮廷賢者(160/98)や
-      // 兵士(160/114)等、縦長の肖像画に近い比率の実画像がこの判定に誤って
-      // ひっかかり、装飾用の小さいスケールで縮小表示されてしまう不具合があった。
-      const isTallDeco = !('type' in visual) && ((npc.id.startsWith('deco_') && texKey === npc.id) || sprite.height > sprite.width * 1.3);
+      // ただし人物系(directional、またはkey指定でもperson:trueの神父/店主等)は
+      // 常に人物用スケールを使う。宮廷賢者(160/98)や兵士(160/114)、神父
+      // (96/200)等、縦長の肖像画に近い比率の実画像がこの判定に誤ってひっかかり、
+      // 装飾用の小さいスケールで縮小表示されてしまう不具合があった。
+      const isPerson = 'type' in visual || !!visual.person;
+      const isTallDeco = !isPerson && ((npc.id.startsWith('deco_') && texKey === npc.id) || sprite.height > sprite.width * 1.3);
       if (isTallDeco) {
         const scale = decoDisplayScale(npc.id);
         const targetH = TILE_PX * scale;
@@ -675,8 +694,11 @@ export class FieldScene extends Phaser.Scene {
       } else {
         // プレイヤーパーティー(renderPartySprites()、TILE_PX*1.35)と同じ
         // 見た目の大きさに揃える(以前は0.9倍で縮小されており、NPCだけ
-        // 小さく見える不具合があった)。
-        const scale = (TILE_PX * 1.35) / sprite.height;
+        // 小さく見える不具合があった)。武器屋の店主は旧版でも
+        // drawLargeSpriteLocal(64px、通常人物48pxの1.33倍)で描画される
+        // ため、visual.scaleが指定されていればさらに掛け合わせる。
+        const extraScale = ('type' in visual ? undefined : visual.scale) ?? 1;
+        const scale = ((TILE_PX * 1.35) / sprite.height) * extraScale;
         sprite.setScale(scale);
       }
       if (!('type' in visual) && visual.tint !== undefined) sprite.setTint(visual.tint);
