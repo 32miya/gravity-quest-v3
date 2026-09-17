@@ -35,7 +35,7 @@ import {
 import { getPostgameNpcs } from '../data/postgameNpcs';
 import { changeClass, otherJobs } from '../data/classChange';
 import { BASE_FACING_RIGHT, extIdForJob, partyTextureKey } from '../data/partySprites';
-import { decoDisplayScale } from '../data/decoAssets';
+import { decoDisplayScale, PASSABLE_DECO_IDS } from '../data/decoAssets';
 import { BET_OPTIONS, blackjackTotal, cardStr, evaluatePokerHand, handStr, newDeck } from '../data/casino';
 import type { Card } from '../data/casino';
 import { isSafeMapForWander, isWanderingNpc, randomWanderState, WANDER_CCW, WANDER_CW, WANDER_DIRS, WANDER_RADIUS } from '../data/npcWander';
@@ -585,6 +585,18 @@ export class FieldScene extends Phaser.Scene {
     obj_herb_pot: 'deco_flower_pot_large',
     obj_counter: 'deco_counter_wood_gq',
     obj_parents_relic: 'deco_painting_portrait',
+    // 旧版2026-09-17追加分(新規タイルシートの城内調度品11種)をそのまま移植。
+    obj_deco_bench: 'deco_bench',
+    obj_deco_painting_a: 'deco_painting_a',
+    obj_deco_painting_b: 'deco_painting_b',
+    obj_deco_painting_c: 'deco_painting_c',
+    obj_deco_church_window: 'deco_church_window',
+    obj_deco_magic_circle: 'deco_magic_circle',
+    obj_deco_wardrobe_purple: 'deco_wardrobe_purple',
+    obj_deco_flower_vase_tall: 'deco_flower_vase_tall',
+    obj_deco_banquet_table: 'deco_banquet_table',
+    obj_deco_chair_red: 'deco_chair_red',
+    obj_deco_throne_chair_pair: 'deco_throne_chair_pair',
   };
 
   // NPCのidから見た目を決める。装飾/宝箱/神父/カジノ等は昔から静止した単一画像
@@ -735,7 +747,7 @@ export class FieldScene extends Phaser.Scene {
       if (Math.abs(x - w.homeX) > WANDER_RADIUS || Math.abs(y - w.homeY) > WANDER_RADIUS) return false;
       if (this.isSolid(x, y)) return false;
       if (this.findExit(x, y)) return false;
-      if (this.map.npcs.some((n) => this.isNpcActive(n) && n.tileX === x && n.tileY === y)) return false;
+      if (this.map.npcs.some((n) => this.isNpcActive(n) && !PASSABLE_DECO_IDS.has(n.id) && n.tileX === x && n.tileY === y)) return false;
       if (state.posX === x && state.posY === y) return false;
       // 隊列の2〜4人目(moveHistory)が今いるマスにもNPCが重なって歩いてしまう
       // (先頭以外の仲間とNPCがすり抜ける不具合)のを防ぐ。
@@ -866,7 +878,7 @@ export class FieldScene extends Phaser.Scene {
       this.renderPartySprites();
       return;
     }
-    if (this.isSolid(nx, ny) || this.map.npcs.some((n) => this.isNpcActive(n) && n.tileX === nx && n.tileY === ny)) {
+    if (this.isSolid(nx, ny) || this.map.npcs.some((n) => this.isNpcActive(n) && !PASSABLE_DECO_IDS.has(n.id) && n.tileX === nx && n.tileY === ny)) {
       this.renderPartySprites();
       return;
     }
@@ -963,6 +975,24 @@ export class FieldScene extends Phaser.Scene {
     const target = adjacent.find((n) => !n.id.startsWith('deco_') && !n.id.startsWith('obj_deco_')) ?? adjacent[0];
     if (!target) return;
     AudioManager.playSe(this, 'decision');
+    // 話しかけられたNPCはプレイヤーの方を向く(旧版2026-09-17追加、checkAction()
+    // 内のnpcFacingDir設定を移植)。徘徊移動時のテクスチャ差し替え(上のtickNpcWander()
+    // 内、741行付近)と全く同じ式で、npc自身の移動方向の代わりにプレイヤーへの
+    // 相対方向を使う。
+    {
+      const sprite = this.npcSpriteMap.get(target);
+      const visualType = sprite?.getData('npcVisualType') as string | undefined;
+      if (sprite && visualType) {
+        const dx = state.posX - target.tileX;
+        const dy = state.posY - target.tileY;
+        const types = FieldScene.NPC_DIRECTIONAL_TYPES[visualType];
+        const key = dy > 0 ? types.front : dy < 0 ? types.back : types.side;
+        sprite.setTexture(key);
+        const baseRight = FieldScene.NPC_BASE_FACING_RIGHT.has(visualType);
+        sprite.setFlipX(baseRight ? dx < 0 : dx > 0);
+        sprite.setScale((TILE_PX * 1.35) / sprite.frame.height);
+      }
+    }
     // 宝箱・宿屋は旧版のcheckAction()と同じく、NPCの定型セリフを介さず
     // 直接その場で処理する(宝箱は開封演出のみ、宿屋は動的な料金メッセージのため)。
     if (isStoryChestNpc(target.id)) {

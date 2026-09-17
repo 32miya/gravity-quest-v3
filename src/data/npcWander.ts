@@ -2,20 +2,19 @@
 // 徘徊(ランダム/時計回り/反時計回り)する演出。店・神父・宿屋・ボス・
 // ゲート・サブクエストNPC等は固定して動かさない。
 
-// 固定NPC(店・教会・宿・ボス・ゲート・サブクエスト等)の判定に使う
-// id部分文字列の除外リスト。旧版の_isWanderingNpc()をそのまま移植。
+// 固定NPC: 王様・宿屋・武器屋/道具屋・神父(ユーザー指定)に加え、同種の
+// 「カウンター型」機能NPC(カジノ受付・転職担当・商人)と「イベントに関係
+// あるNPC」(ボス・ゲート/結界・サブクエスト進行役・ストーリー分岐NPC等)
+// のみ固定。それ以外の雰囲気づけ用NPC(衛兵・廷臣・長老・幽霊等)は徘徊
+// させる。旧版index.html _isWanderingNpc()の2026-09-17改訂をそのまま移植。
 const FIXED_NPC_PATTERNS = [
-  'shop', 'priest', 'church', 'inn', 'boss', 'gate', 'casino', 'bunny',
-  'sub_smith', 'sub_richman', 'sub_mage', 'sub_rumor', 'sub_2ndloop', 'class_change',
-  'npc_port', 'dharma_monk', 'shrine_priestess', 'dragon_spirit',
-  'story_', 'pirate_sailor', 'guard_01', 'sky_guard',
-  'obj_chest', 'npc_tower', 'npc_maou', 'npc_sky', 'king',
-  'obj_', 'deco_', 'merchant',
-  'castle_guard', 'castle_soldier', 'throne_guard', 'exit_guard',
-  'advisor_hall', 'court_noble', 'town_elder', '2nd_survivor', '2nd_village_elder', '2nd_oracle', 'gramnia',
-  'estoria_queen', 'estoria_knight', 'estoria_herald', 'estoria_sage', 'estoria_soldier',
-  'deserta_oracle', 'deserta_soldier', 'zarmo_knight', 'zarmo_sorceress',
-  'north_ghost', 'north_sage_ghost', 'north_castle_ghost',
+  'shop', 'priest', 'church', 'inn', 'king', 'casino', 'bunny', 'merchant',
+  'boss', 'gate', 'exit_guard', 'class_change',
+  'sub_smith', 'sub_richman', 'sub_mage', 'sub_rumor', 'sub_2ndloop', 'story_',
+  'npc_maou', 'npc_tower', 'npc_sky', 'npc_port',
+  'dharma_monk', 'shrine_priestess', 'dragon_spirit', 'pirate_sailor',
+  'guard_01', 'sky_guard',
+  'obj_chest', 'obj_', 'deco_',
 ];
 
 export function isWanderingNpc(id: string): boolean {

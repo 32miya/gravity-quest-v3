@@ -61,7 +61,25 @@ export const EXTRA_DECO_ASSET_NAMES = [
   'arcane_orb_gq', // decoArcaneOrb(obj_deco_arcane_orb)
   'gargoyle_gq', // decoGargoyleGQ(obj_deco_gargoyle)
   'stained_window_gq', // decoStainedWindowGQ(obj_deco_stained_window)
+  // 旧版2026-09-17追加分(新規タイルシートの城内調度品11種、index.html
+  // c3755b7)をそのまま移植。
+  'bench', // decoBench(obj_deco_bench)
+  'painting_a', // decoPaintingA(obj_deco_painting_a)
+  'painting_b', // decoPaintingB(obj_deco_painting_b)
+  'painting_c', // decoPaintingC(obj_deco_painting_c)
+  'church_window', // decoChurchWindow(obj_deco_church_window)
+  'magic_circle', // decoMagicCircle(obj_deco_magic_circle、通行可能な床装飾)
+  'wardrobe_purple', // decoWardrobePurple(obj_deco_wardrobe_purple)
+  'flower_vase_tall', // decoFlowerVaseTall(obj_deco_flower_vase_tall)
+  'banquet_table', // decoBanquetTable(obj_deco_banquet_table)
+  'chair_red', // decoChairRed(obj_deco_chair_red)
+  'throne_chair_pair', // decoThroneChairPair(obj_deco_throne_chair_pair)
 ] as const;
+
+// 通行可能な装飾(床の模様等、旧版index.html 12058行のPASSABLE相当)。
+// obj_deco_magic_circleは魔法陣の床装飾のため、他の家具/壁掛け装飾と違い
+// 上を歩けるようにする。
+export const PASSABLE_DECO_IDS = new Set(['obj_deco_magic_circle']);
 
 // 旧版のnpc.scale判定(index.html 11637行): エディタ指定のscaleが無い場合、
 // 石柱系のみ既定で2倍サイズになる。
