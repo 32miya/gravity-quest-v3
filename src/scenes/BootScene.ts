@@ -10,6 +10,14 @@ import { PARTY_EXT_IDS, partyTextureKey } from '../data/partySprites';
 import { DECO_ASSET_NAMES, EXTRA_DECO_ASSET_NAMES } from '../data/decoAssets';
 import { assetUrl } from '../util/assetManifest';
 import type { RawMapFile } from '../data/types';
+// public/data/maps.json(1MB、日本語テキストを含む)はPhaserのthis.load.json()
+// 経由では読み込まない。単一HTMLビルド(dist-single)でdata:URI化された際、
+// Phaserのdata:URI用ローダー(XHRLoader.js)がatob()でbase64デコードするだけで
+// UTF-8として再デコードしないため、マップ名/NPC名等の日本語が文字化けする
+// 不具合があった(2026-09-18、ユーザー報告)。Viteの静的importならビルド時に
+// 正しくUTF-8で読み込まれ、実行時のデコード処理が一切不要になるため、
+// 通常ビルド・単一HTMLビルドの両方でこちらに統一する。
+import mapsDataJson from '../../public/data/maps.json';
 
 const BATTLE_BG_KEYS = ['default', 'demon', 'dungeon', 'tower', 'desert', 'mountain', 'snow', 'forest_day', 'forest_night', 'sea', 'final'];
 const BATTLE_BG_EXT: Record<string, string> = { sea: 'jpg', forest_day: 'jpg', forest_night: 'jpg', snow: 'jpg' };
@@ -120,7 +128,7 @@ export class BootScene extends Phaser.Scene {
     // 旧版を実機起動しCDN取得+手続き生成+maps_override.js適用まで完了させた
     // 最終状態のexternalMapDataをダンプ・変換した本物のマップデータ(184枚中172枚。
     // 45x405/405x45の大海原パディング用12枚はNPC/出口が0件のため今回は対象外)。
-    this.load.json('maps', assetUrl('data/maps.json'));
+    // 上のimport文の通り、Phaserのローダーは使わずVite静的importで読み込み済み。
 
     // 「ちず」で表示する一枚絵の世界地図(旧版がローカルに保持していた実画像)。
     this.load.image('worldmap', assetUrl('assets/images/worldmap.jpg'));
@@ -190,7 +198,7 @@ export class BootScene extends Phaser.Scene {
     // 起動時に一度だけ同じフィルターを適用したテクスチャを生成して差し替える。
     this.makeFilteredVariant('npc_priest', 'npc_priest_classchange', 'hue-rotate(150deg) saturate(2) brightness(1.2)');
 
-    MapRegistry.setRawData(this.cache.json.get('maps') as RawMapFile);
+    MapRegistry.setRawData(mapsDataJson as unknown as RawMapFile);
 
     this.scene.start('Title');
   }

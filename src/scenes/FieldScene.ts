@@ -601,6 +601,33 @@ export class FieldScene extends Phaser.Scene {
     obj_deco_banquet_table: 'deco_banquet_table',
     obj_deco_chair_red: 'deco_chair_red',
     obj_deco_throne_chair_pair: 'deco_throne_chair_pair',
+    // 実素材が読み込み済みなのに配線されておらず簡易プレースホルダーに
+    // フォールバックしていた分を配線(2026-09-18、ユーザー報告)。
+    obj_deco_rock_pile: 'deco_rock_pile',
+    obj_deco_iron_fence: 'deco_fence_iron',
+    obj_fountain: 'deco_fountain_large',
+    obj_fountain_large: 'deco_fountain_large',
+    obj_deco_cave_skeleton: 'deco_cave_skeleton',
+    obj_deco_ore_cart: 'deco_ore_cart',
+    obj_deco_ore_cart_gem: 'deco_ore_cart_gem',
+    obj_deco_coal_pile: 'deco_coal_pile',
+    obj_deco_gravestone: 'deco_gravestone',
+    obj_deco_jail_bars: 'deco_jail_bars',
+    obj_deco_fruit_stall: 'deco_fruit_stall',
+    obj_deco_sakura_tree: 'deco_sakura_tree',
+    obj_deco_dresser: 'deco_dresser',
+    obj_deco_camp_tent: 'deco_camp_tent',
+    obj_deco_crystal_blue: 'deco_crystal_blue',
+    obj_deco_crystal_torch: 'deco_crystal_torch',
+    obj_deco_rowboat: 'deco_rowboat',
+    obj_deco_food_cart: 'deco_food_cart',
+    obj_deco_park_bench: 'deco_park_bench',
+    obj_deco_forest_tree: 'deco_forest_tree',
+    obj_deco_palm_grove: 'deco_palm_grove',
+    obj_deco_pine_cluster: 'deco_pine_cluster',
+    obj_deco_volcano_cone: 'deco_volcano_cone',
+    obj_deco_ornate_floor: 'deco_ornate_floor',
+    obj_deco_cave_mushroom: 'deco_cave_mushroom',
   };
 
   // NPCのidから見た目を決める。装飾/宝箱/神父/カジノ等は昔から静止した単一画像
@@ -623,7 +650,11 @@ export class FieldScene extends Phaser.Scene {
     if (id === 'obj_fill' || id === 'obj_statue_foot' || id === 'obj_flower_fill' || id === 'obj_fountain_fill') {
       return { key: 'invisible' };
     }
-    if (id.includes('chest')) return { key: 'obj_chest' };
+    // 宝箱: 実素材(deco_treasure_chest、旧版のexternalImages['chestGQ']相当)が
+    // 既にpublic/assets/deco/に存在し読み込み済みだったにも関わらず、手続き生成の
+    // 簡易マーカー(makeChestTexture('obj_chest'))が使われていた不具合の修正
+    // (2026-09-18、ユーザー報告「簡易グラフィックになってしまっているところ」)。
+    if (id.includes('chest')) return { key: 'deco_treasure_chest' };
     if (
       id.startsWith('deco_') ||
       id.startsWith('obj_deco_') ||

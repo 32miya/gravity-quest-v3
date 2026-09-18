@@ -74,12 +74,38 @@ export const EXTRA_DECO_ASSET_NAMES = [
   'banquet_table', // decoBanquetTable(obj_deco_banquet_table)
   'chair_red', // decoChairRed(obj_deco_chair_red)
   'throne_chair_pair', // decoThroneChairPair(obj_deco_throne_chair_pair)
+  // 実素材が既にpublic/assets/deco/に存在し読み込み済みだったにも関わらず、
+  // FieldScene.DECO_REAL_IMAGEに未登録で手続き生成の簡易プレースホルダーに
+  // フォールバックしていた宝箱・洞窟/ダンジョン装飾・フィールド地形装飾等を
+  // 実際に描画されるよう配線(2026-09-18、ユーザー報告「簡易グラフィックに
+  // なってしまっているところ」)。洞窟系はいただいた写真素材からの新規切り出し。
+  'treasure_chest', // obj_chest全般(既存素材、未配線だった)
+  'cave_skeleton', // obj_deco_cave_skeleton
+  'ore_cart', // obj_deco_ore_cart
+  'ore_cart_gem', // obj_deco_ore_cart_gem
+  'coal_pile', // obj_deco_coal_pile
+  'gravestone', // obj_deco_gravestone
+  'jail_bars', // obj_deco_jail_bars
+  'fruit_stall', // obj_deco_fruit_stall
+  'sakura_tree', // obj_deco_sakura_tree
+  'dresser', // obj_deco_dresser
+  'camp_tent', // obj_deco_camp_tent
+  'crystal_blue', // obj_deco_crystal_blue
+  'crystal_torch', // obj_deco_crystal_torch
+  'rowboat', // obj_deco_rowboat
+  'food_cart', // obj_deco_food_cart
+  'park_bench', // obj_deco_park_bench
+  'forest_tree', // obj_deco_forest_tree
+  'palm_grove', // obj_deco_palm_grove
+  'pine_cluster', // obj_deco_pine_cluster
+  'volcano_cone', // obj_deco_volcano_cone
+  'ornate_floor', // obj_deco_ornate_floor(通行可能な床装飾)
+  'cave_mushroom', // obj_deco_cave_mushroom
 ] as const;
 
 // 通行可能な装飾(床の模様等、旧版index.html 12058行のPASSABLE相当)。
-// obj_deco_magic_circleは魔法陣の床装飾のため、他の家具/壁掛け装飾と違い
-// 上を歩けるようにする。
-export const PASSABLE_DECO_IDS = new Set(['obj_deco_magic_circle']);
+// 魔法陣・神秘的な床模様は他の家具/壁掛け装飾と違い上を歩けるようにする。
+export const PASSABLE_DECO_IDS = new Set(['obj_deco_magic_circle', 'obj_deco_ornate_floor']);
 
 // 旧版のnpc.scale判定(index.html 11637行): エディタ指定のscaleが無い場合、
 // 石柱系のみ既定で2倍サイズになる。
