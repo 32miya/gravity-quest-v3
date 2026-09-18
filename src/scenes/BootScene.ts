@@ -193,20 +193,33 @@ export class BootScene extends Phaser.Scene {
     // 転職の神父(npc_class_change、ダーマ神殿)。旧版はexternalImages['priest']に
     // CSS filter(hue-rotate(150deg) saturate(2) brightness(1.2))をかけて描画して
     // おり、水色がかった見た目になる。Phaserのtint(乗算合成)ではこの色相回転を
-    // 再現できず、単なる濁った茶色になってしまっていた(2026-09-18、ユーザー報告)。
-    // Canvas 2DのctxフィルターならCSS filterと全く同じアルゴリズムなので、
-    // 起動時に一度だけ同じフィルターを適用したテクスチャを生成して差し替える。
-    this.makeFilteredVariant('npc_priest', 'npc_priest_classchange', 'hue-rotate(150deg) saturate(2) brightness(1.2)');
+    // 再現できず、単なる濁った茶色になっていた(2026-09-18、ユーザー報告)。
+    // 一度Canvas 2DのctxフィルターでCSS filterと同じ処理を試みたが、WebKit(Safari)
+    // ではctx.filterが無視され元画像のまま(=無変換)になり直っていなかった
+    // (2026-09-18、ユーザー再報告、WebKitで再現確認済み)。ブラウザのCanvas filter
+    // 対応状況に依存しないよう、ピクセル単位のHSL変換で同じ色相回転/彩度/明度を
+    // 手動再現する。
+    this.makeHueRotatedVariant('npc_priest', 'npc_priest_classchange', 150, 2, 1.2);
 
     MapRegistry.setRawData(mapsDataJson as unknown as RawMapFile);
 
     this.scene.start('Title');
   }
 
-  // 実画像テクスチャにCSS filter文字列と同じ処理をCanvas 2Dで適用し、
-  // 新しいテクスチャキーとして登録する(hue-rotate等、Phaserのtintでは
-  // 再現できない色相変換のため)。
-  private makeFilteredVariant(sourceKey: string, destKey: string, filter: string): void {
+  // 実画像テクスチャにCSS filter(hue-rotate/saturate/brightness)と同じ効果を
+  // W3C Filter Effectsの色行列(feColorMatrix相当、下のhueRotateMatrix/
+  // saturateMatrix参照)で手動適用し、新しいテクスチャキーとして登録する。
+  // ctx.filterはWebKit(Safari)で無視される(何も変換されない)ため使わない。
+  // 単純なHSL変換(色相環をずらすだけ)は、CSS/SVGのhue-rotateが実際には
+  // 輝度加重の色空間回転行列で定義されているのと数学的に一致せず、結果が
+  // 大きくずれることをChromiumで実測確認済み(2026-09-18)。
+  private makeHueRotatedVariant(
+    sourceKey: string,
+    destKey: string,
+    hueDeg: number,
+    saturateMul: number,
+    brightnessMul: number
+  ): void {
     const src = this.textures.get(sourceKey).getSourceImage() as HTMLImageElement | HTMLCanvasElement;
     const w = src.width,
       h = src.height;
@@ -215,8 +228,20 @@ export class BootScene extends Phaser.Scene {
     canvas.height = h;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    ctx.filter = filter;
     ctx.drawImage(src, 0, 0, w, h);
+    const imageData = ctx.getImageData(0, 0, w, h);
+    const data = imageData.data;
+    const hueM = hueRotateMatrix(hueDeg);
+    const satM = saturateMatrix(saturateMul);
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 0) continue; // 透明ピクセルはそのまま
+      let [r, g, b] = applyColorMatrix(hueM, data[i], data[i + 1], data[i + 2]);
+      [r, g, b] = applyColorMatrix(satM, r, g, b);
+      data[i] = Math.max(0, Math.min(255, r * brightnessMul));
+      data[i + 1] = Math.max(0, Math.min(255, g * brightnessMul));
+      data[i + 2] = Math.max(0, Math.min(255, b * brightnessMul));
+    }
+    ctx.putImageData(imageData, 0, 0);
     this.textures.addCanvas(destKey, canvas);
   }
 
@@ -281,4 +306,35 @@ export class BootScene extends Phaser.Scene {
     g.generateTexture(key, size, size);
     g.destroy();
   }
+}
+
+// CSS filter / SVG feColorMatrixのhue-rotate・saturateと同一の色行列
+// (W3C Filter Effects仕様の定義式をそのまま実装)。単純にHSLの色相環を
+// ずらすだけの近似ではCSSのhue-rotateとは数学的に一致しない(輝度加重の
+// 色空間回転行列で定義されているため)ことを実測で確認済み(2026-09-18)。
+// data:URI/同一オリジンで読み込んだ画像に対してはgetImageData/putImageDataが
+// 問題なく使えることも確認済み(file://で画像を直接読み込む場合のみ
+// キャンバスがタインティングされ例外になるが、実際のゲームはPhaserの
+// テクスチャ経由でdata:URIまたは同一オリジンHTTP経由なので該当しない)。
+function hueRotateMatrix(deg: number): number[] {
+  const rad = (deg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return [
+    0.213 + cos * 0.787 - sin * 0.213, 0.715 - cos * 0.715 - sin * 0.715, 0.072 - cos * 0.072 + sin * 0.928,
+    0.213 - cos * 0.213 + sin * 0.143, 0.715 + cos * 0.285 + sin * 0.14, 0.072 - cos * 0.072 - sin * 0.283,
+    0.213 - cos * 0.213 - sin * 0.787, 0.715 - cos * 0.715 + sin * 0.715, 0.072 + cos * 0.928 + sin * 0.072,
+  ];
+}
+
+function saturateMatrix(s: number): number[] {
+  return [
+    0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s,
+    0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s,
+    0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s,
+  ];
+}
+
+function applyColorMatrix(m: number[], r: number, g: number, b: number): [number, number, number] {
+  return [m[0] * r + m[1] * g + m[2] * b, m[3] * r + m[4] * g + m[5] * b, m[6] * r + m[7] * g + m[8] * b];
 }
