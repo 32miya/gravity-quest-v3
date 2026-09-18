@@ -34,7 +34,7 @@ export class TitleScene extends Phaser.Scene {
       color: '#ffd060',
       fontStyle: 'bold',
     }).setOrigin(0.5);
-    this.add.text(width / 2, height * 0.3 + 34, 'v3 プロトタイプ (Phaser + TypeScript)', {
+    this.add.text(width / 2, height * 0.3 + 34, 'v4 プロトタイプ (Phaser + TypeScript)', {
       fontSize: '12px',
       color: '#a0c0ff',
     }).setOrigin(0.5);

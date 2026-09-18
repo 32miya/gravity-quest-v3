@@ -83,7 +83,7 @@ export function tryApplyPassword(code: string): boolean {
 // 性質上、消去しない限りその後も—読み込める仕組み、index.html該当のeventPriest()/
 // タイトルループ実装)を移植したもの。データ形式はencodeSave()と共通のJSONを
 // そのまま(パスワード用のBase64化はせず)保存する。
-const LOCAL_SAVE_KEY = 'gq_v3_adventure_book';
+const LOCAL_SAVE_KEY = 'gq_v4_adventure_book';
 
 function buildSnapshotJson(): string {
   const state = GameState.instance;
