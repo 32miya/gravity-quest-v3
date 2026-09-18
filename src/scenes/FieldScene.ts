@@ -36,6 +36,7 @@ import { getPostgameNpcs } from '../data/postgameNpcs';
 import { changeClass, otherJobs } from '../data/classChange';
 import { BASE_FACING_RIGHT, extIdForJob, partyTextureKey } from '../data/partySprites';
 import { decoDisplayScale, PASSABLE_DECO_IDS } from '../data/decoAssets';
+import { computeChokepoints } from '../data/chokepoints';
 import { BET_OPTIONS, blackjackTotal, cardStr, evaluatePokerHand, handStr, newDeck } from '../data/casino';
 import type { Card } from '../data/casino';
 import { isSafeMapForWander, isWanderingNpc, randomWanderState, WANDER_CCW, WANDER_CW, WANDER_DIRS, WANDER_RADIUS } from '../data/npcWander';
@@ -531,10 +532,13 @@ export class FieldScene extends Phaser.Scene {
     vetsage: { front: 'npc_vetsage_front', side: 'npc_vetsage_side', back: 'npc_vetsage_back' },
   };
 
-  // 大半のSide実画像は左向きに描かれている(右向き時に反転)が、長老(elder)は
-  // 実機確認の結果これが逆だったため、パーティースプライトのBASE_FACING_RIGHT
-  // と同じ考え方で例外指定する。
-  private static readonly NPC_BASE_FACING_RIGHT = new Set(['elder']);
+  // 大半のSide実画像は左向きに描かれている(右向き時に反転)が、以下の6種は
+  // 実素材を1点ずつ目視確認した結果、素材自体が右向きに描かれていた
+  // (右移動時は無反転、左移動時に反転が必要)。従来はelderのみが例外指定
+  // されており、guard/king/merchant/maid/vetsageの5種が左右逆に表示される
+  // 不具合があったため追加(2026-09-18)。パーティースプライトのBASE_FACING_RIGHT
+  // と同じ考え方。
+  private static readonly NPC_BASE_FACING_RIGHT = new Set(['elder', 'guard', 'king', 'merchant', 'maid', 'vetsage']);
 
   // 旧版の_decoMap(index.html 10661〜10725行)+個別の画像割り当て
   // (externalImages['decoXxxGQ']優先、index.html 1960〜2420行付近)が実際に
@@ -634,9 +638,11 @@ export class FieldScene extends Phaser.Scene {
     if (id.includes('priest')) return { key: 'npc_priest', person: true };
     // 転職の神父(ダーマ神殿、npc_class_change)。旧版index.html 11422〜11428行では
     // 常にexternalImages['priest']をhue-rotate(150deg) saturate(2) brightness(1.2)
-    // フィルタで描画しており、elder(老人)画像は一切使われない。Phaserにhue-rotate
-    // 相当の機能は無いため、フィルタ適用後の代表色を実測しsetTintで近似する。
-    if (id === 'npc_class_change') return { key: 'npc_priest', tint: 0x6f7914, person: true };
+    // フィルタで描画しており、elder(老人)画像は一切使われない。BootScene.create()で
+    // 同じCSS filterをCanvas 2Dで事前適用したnpc_priest_classchangeテクスチャを使う
+    // (以前はPhaserのtintで近似していたが、色相回転を再現できず別物の茶色になって
+    // いた不具合の修正、2026-09-18)。
+    if (id === 'npc_class_change') return { key: 'npc_priest_classchange', person: true };
     if (id.includes('king')) return { type: 'king' };
     // 宮廷の熟練賢者(旧版のnpcVetSage)。「sage」を含む前に判定する。
     if (id.includes('vetsage') || id.includes('vet_sage')) return { type: 'vetsage' };
@@ -729,10 +735,24 @@ export class FieldScene extends Phaser.Scene {
   // ホーム地点から半径3マス以内をランダム/時計回り/反時計回りに歩き回る。
   private npcSpriteMap = new Map<TownNpc, Phaser.GameObjects.Sprite>();
   private wanderState = new Map<TownNpc, WanderState>();
+  // マップの「関節点」(そこが塞がれると2つの領域が完全に分断されるタイル、
+  // 例: 1マス幅の通路や戸口)の集合。徘徊NPCがここに居座ると通路が完全に
+  // 通行不能になる不具合(2026-09-18、ユーザー報告)への対処として、
+  // タイル形状のみ(NPC/装飾は無視)から一度だけ計算してキャッシュし、
+  // tickNpcWander()のcanStep()で進入禁止にする。
+  private chokepoints = new Set<string>();
+  private chokepointsForMapId: string | null = null;
+
+  private ensureChokepoints(): void {
+    if (this.chokepointsForMapId === this.map.id) return;
+    this.chokepointsForMapId = this.map.id;
+    this.chokepoints = computeChokepoints(this.map.widthTiles, this.map.heightTiles, (x, y) => this.isSolid(x, y));
+  }
 
   private initNpcWander(): void {
     this.wanderState.clear();
     if (!isSafeMapForWander(this.map.id)) return;
+    this.ensureChokepoints();
     this.map.npcs.forEach((npc) => {
       if (!this.isNpcActive(npc) || !isWanderingNpc(npc.id)) return;
       this.wanderState.set(npc, randomWanderState(npc.tileX, npc.tileY));
@@ -752,6 +772,8 @@ export class FieldScene extends Phaser.Scene {
       // 隊列の2〜4人目(moveHistory)が今いるマスにもNPCが重なって歩いてしまう
       // (先頭以外の仲間とNPCがすり抜ける不具合)のを防ぐ。
       if (this.moveHistory.some((h) => h.x === x && h.y === y)) return false;
+      // 通路の関節点(唯一の通り道)には進入しない(上のchokepoints参照)。
+      if (this.chokepoints.has(`${x},${y}`)) return false;
       return true;
     };
 

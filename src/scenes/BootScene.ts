@@ -182,9 +182,34 @@ export class BootScene extends Phaser.Scene {
       'boss_death_castle_king',
     ].forEach((id) => this.makeWardenSilhouette(id));
 
+    // 転職の神父(npc_class_change、ダーマ神殿)。旧版はexternalImages['priest']に
+    // CSS filter(hue-rotate(150deg) saturate(2) brightness(1.2))をかけて描画して
+    // おり、水色がかった見た目になる。Phaserのtint(乗算合成)ではこの色相回転を
+    // 再現できず、単なる濁った茶色になってしまっていた(2026-09-18、ユーザー報告)。
+    // Canvas 2DのctxフィルターならCSS filterと全く同じアルゴリズムなので、
+    // 起動時に一度だけ同じフィルターを適用したテクスチャを生成して差し替える。
+    this.makeFilteredVariant('npc_priest', 'npc_priest_classchange', 'hue-rotate(150deg) saturate(2) brightness(1.2)');
+
     MapRegistry.setRawData(this.cache.json.get('maps') as RawMapFile);
 
     this.scene.start('Title');
+  }
+
+  // 実画像テクスチャにCSS filter文字列と同じ処理をCanvas 2Dで適用し、
+  // 新しいテクスチャキーとして登録する(hue-rotate等、Phaserのtintでは
+  // 再現できない色相変換のため)。
+  private makeFilteredVariant(sourceKey: string, destKey: string, filter: string): void {
+    const src = this.textures.get(sourceKey).getSourceImage() as HTMLImageElement | HTMLCanvasElement;
+    const w = src.width,
+      h = src.height;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.filter = filter;
+    ctx.drawImage(src, 0, 0, w, h);
+    this.textures.addCanvas(destKey, canvas);
   }
 
   // 宝箱(obj_chest_*)用の簡易マーカー。旧版の細かい種別ごとの画像は未移植。
