@@ -712,7 +712,7 @@ export class FieldScene extends Phaser.Scene {
     }
     // smith(鍛冶師)も商人系グラフィックで表示。
     if (id.includes('merchant') || id.includes('smith')) return { type: 'merchant' };
-    if (id.includes('inn')) return { type: 'innkeeper' };
+    if (id.includes('inn')) return { key: 'npc_innkeeper2', person: true };
     if (id.includes('child')) return { type: 'child' };
     if (id.includes('woman') || id.includes('girl')) return { type: 'woman' };
     if (id.includes('man') || id.includes('sailor') || id.includes('fisher') || id.includes('diver')) return { type: 'man' };
