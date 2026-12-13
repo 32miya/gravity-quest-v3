@@ -200,24 +200,29 @@ function makeTownWallTexture(scene: Phaser.Scene, key: string, rnd: () => number
 }
 
 function makeStoneFloorTexture(scene: Phaser.Scene, key: string, rnd: () => number): void {
+  // 建物内の木床。砂地(0xd2a860)と区別しやすい濃い茶色の横板張りパターン。
   const g = scene.add.graphics();
-  g.fillStyle(0xc49838, 1);
-  g.fillRect(0, 0, T, T);
-  g.fillStyle(0xb88828, 1);
-  g.fillRect(1, 1, T / 2 - 2, T / 2 - 2);
-  g.fillStyle(0xc09430, 1);
-  g.fillRect(T / 2 + 1, 1, T / 2 - 2, T / 2 - 2);
-  g.fillStyle(0xa87c20, 1);
-  g.fillRect(1, T / 2 + 1, T / 2 - 2, T / 2 - 2);
-  g.fillStyle(0xc49034, 1);
-  g.fillRect(T / 2 + 1, T / 2 + 1, T / 2 - 2, T / 2 - 2);
-  g.lineStyle(1, 0x906e18, 1);
-  g.lineBetween(T / 2, 0, T / 2, T);
-  g.lineBetween(0, T / 2, T, T / 2);
-  if (rnd() < 0.11) {
-    g.fillStyle(0x000000, 0.18);
-    g.fillRect(Math.floor(rnd() * 20) + 2, Math.floor(rnd() * 20) + 2, 3, 2);
+  const plankColors = [0x6b3a1f, 0x7a4428, 0x5e3018, 0x724020];
+  const planks = 4;
+  const ph = Math.floor(T / planks);
+  for (let p = 0; p < planks; p++) {
+    const col = plankColors[(p + Math.floor(rnd() * 2)) % plankColors.length];
+    g.fillStyle(col, 1);
+    g.fillRect(0, p * ph, T, ph - 1);
+    // 木目（薄い縦線）
+    const grainCount = 2 + Math.floor(rnd() * 3);
+    for (let n = 0; n < grainCount; n++) {
+      const gx = Math.floor(rnd() * (T - 4)) + 2;
+      g.fillStyle(0x000000, 0.12);
+      g.fillRect(gx, p * ph, 1, ph - 1);
+    }
+    // ハイライト
+    g.fillStyle(0xffffff, 0.07);
+    g.fillRect(0, p * ph, T, 1);
   }
+  // 板の隙間（暗い横線）
+  g.lineStyle(1, 0x2a1008, 0.8);
+  for (let p = 1; p < planks; p++) g.lineBetween(0, p * ph - 1, T, p * ph - 1);
   g.generateTexture(key, T, T);
   g.destroy();
 }

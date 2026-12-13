@@ -1544,6 +1544,7 @@ export class FieldScene extends Phaser.Scene {
   private shopStock: ItemDef[] = [];
   private sellList: SellEntry[] = [];
   private shopTexts: Phaser.GameObjects.Text[] = [];
+  private shopBg?: Phaser.GameObjects.Rectangle;
   private shopCursorIndex = 0;
   private shopMessageBox?: Phaser.GameObjects.Container;
   private shopMessageText?: Phaser.GameObjects.Text;
@@ -1584,13 +1585,24 @@ export class FieldScene extends Phaser.Scene {
 
   private renderShopMenu(): void {
     this.shopTexts.forEach((t) => t.destroy());
-    const { height } = this.scale;
+    this.shopBg?.destroy();
+    const { width, height } = this.scale;
     const labels = this.shopLabels();
-    const baseY = height - 20 - labels.length * 18;
+    const lineH = 22;
+    const padX = 14;
+    const padY = 10;
+    const menuW = Math.min(width - 16, 260);
+    const menuH = labels.length * lineH + padY * 2;
+    const menuX = 8;
+    const menuY = height - menuH - 8;
+    this.shopBg = this.add
+      .rectangle(menuX + menuW / 2, menuY + menuH / 2, menuW, menuH, 0x000000, 0.88)
+      .setStrokeStyle(2, 0xffffff, 0.9)
+      .setScrollFactor(0);
     this.shopTexts = labels.map((label, i) =>
       this.add
-        .text(24, baseY + i * 18, (i === this.shopCursorIndex ? '▶ ' : '　') + label, {
-          fontSize: '13px',
+        .text(menuX + padX, menuY + padY + i * lineH, (i === this.shopCursorIndex ? '▶ ' : '　') + label, {
+          fontSize: '14px',
           color: i === this.shopCursorIndex ? '#ffe080' : '#ffffff',
         })
         .setScrollFactor(0)
@@ -1697,6 +1709,8 @@ export class FieldScene extends Phaser.Scene {
     this.shopCursorIndex = 0;
     this.shopTexts.forEach((t) => t.destroy());
     this.shopTexts = [];
+    this.shopBg?.destroy();
+    this.shopBg = undefined;
     this.closeShopMessage();
   }
 
@@ -1720,6 +1734,7 @@ export class FieldScene extends Phaser.Scene {
   private listMenuLabels: string[] = [];
   private listMenuCursor = 0;
   private listMenuTexts: Phaser.GameObjects.Text[] = [];
+  private listMenuBg?: Phaser.GameObjects.Rectangle;
   private listMenuOnSelect?: (index: number) => void;
 
   private openListMenu(labels: string[], onSelect: (index: number) => void): void {
@@ -1732,12 +1747,23 @@ export class FieldScene extends Phaser.Scene {
 
   private renderListMenu(): void {
     this.listMenuTexts.forEach((t) => t.destroy());
-    const { height } = this.scale;
-    const baseY = height - 20 - this.listMenuLabels.length * 18;
+    this.listMenuBg?.destroy();
+    const { width, height } = this.scale;
+    const lineH = 22;
+    const padX = 14;
+    const padY = 10;
+    const menuW = Math.min(width - 16, 220);
+    const menuH = this.listMenuLabels.length * lineH + padY * 2;
+    const menuX = 8;
+    const menuY = height - menuH - 8;
+    this.listMenuBg = this.add
+      .rectangle(menuX + menuW / 2, menuY + menuH / 2, menuW, menuH, 0x000000, 0.88)
+      .setStrokeStyle(2, 0xffffff, 0.9)
+      .setScrollFactor(0);
     this.listMenuTexts = this.listMenuLabels.map((label, i) =>
       this.add
-        .text(24, baseY + i * 18, (i === this.listMenuCursor ? '▶ ' : '　') + label, {
-          fontSize: '13px',
+        .text(menuX + padX, menuY + padY + i * lineH, (i === this.listMenuCursor ? '▶ ' : '　') + label, {
+          fontSize: '14px',
           color: i === this.listMenuCursor ? '#ffe080' : '#ffffff',
         })
         .setScrollFactor(0)
@@ -1764,6 +1790,8 @@ export class FieldScene extends Phaser.Scene {
     this.listMenuOpen = false;
     this.listMenuTexts.forEach((t) => t.destroy());
     this.listMenuTexts = [];
+    this.listMenuBg?.destroy();
+    this.listMenuBg = undefined;
     this.listMenuOnSelect = undefined;
   }
 
