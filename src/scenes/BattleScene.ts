@@ -243,7 +243,7 @@ export class BattleScene extends Phaser.Scene {
       color: '#ffffff',
       lineSpacing: 4,
       wordWrap: { width: msgW - 20 },
-    });
+    }).setFixedSize(msgW - 20, BattleScene.BOTTOM_BAND_H - 36);
 
     const keyboard = this.input.keyboard;
     if (keyboard) {
@@ -1022,14 +1022,10 @@ export class BattleScene extends Phaser.Scene {
 
   private log(msg: string): void {
     this.logText.setText(msg);
-    // FieldSceneのメッセージ窓と同じく、テキスト量に応じて枠の高さを可変にする
-    // (長い台詞が旧版のmax-heightのように上部のパーティー帯を侵さない範囲で伸びる)。
-    const minH = BattleScene.BOTTOM_BAND_H - 16;
-    const maxH = this.scale.height - BattleScene.TOP_BAR_H - BattleScene.MARGIN * 2;
-    const boxH = Phaser.Math.Clamp(this.logText.height + 20, minH, maxH);
-    this.messageBg.setSize(this.messageAreaW, boxH);
-    this.messageBg.setPosition(this.messageAreaX + this.messageAreaW / 2, this.messageAreaBottom - boxH / 2);
-    this.logText.setPosition(this.messageAreaX + 10, this.messageAreaBottom - boxH + 10);
+    const fixedH = BattleScene.BOTTOM_BAND_H - 16;
+    this.messageBg.setSize(this.messageAreaW, fixedH);
+    this.messageBg.setPosition(this.messageAreaX + this.messageAreaW / 2, this.messageAreaBottom - fixedH / 2);
+    this.logText.setPosition(this.messageAreaX + 10, this.messageAreaBottom - fixedH + 10);
   }
 
   private onVictory(): void {
@@ -1094,7 +1090,10 @@ export class BattleScene extends Phaser.Scene {
     // boss_maou_final撃破 → 長文ナレーション → flag_2nd_maou_cleared成立 →
     // 王城へ帰還(王に再度話しかけるとboss_gura_finalへ)。
     // boss_gura_final撃破 → 真エンディング → last_boss_defeated成立 → 自由行動へ。
-    this.nextScene = () => this.scene.start('Field');
+    this.nextScene = () => {
+      const st = GameState.instance;
+      this.scene.start('Field', { mapId: st.currentMapId, x: st.posX, y: st.posY });
+    };
     if (primaryId === 'boss_maou') {
       messages.push(
         '王の 面影は 崩れ落ちた……\nしかし……！',

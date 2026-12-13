@@ -645,9 +645,18 @@ export class FieldScene extends Phaser.Scene {
     const realKey = FieldScene.DECO_REAL_IMAGE[id];
     if (realKey) return { key: realKey };
     if (this.textures.exists(npc.id)) return { key: npc.id }; // npc_elder/npc_guard等、id自体がキーと一致
-    // 大型装飾(石像/噴水等)の当たり判定確保だけを目的にした完全無描画id
-    // (旧版でも何も描画しない、index.html該当分岐で確認済み)。
-    if (id === 'obj_fill' || id === 'obj_statue_foot' || id === 'obj_flower_fill' || id === 'obj_fountain_fill') {
+    // obj_deco_ / obj_chest / obj_bookshelf 以外の obj_* は家具・備品・マーカー類。
+    // obj_seed_*/obj_tome_*/obj_parents_relic は採取可能なアイテムのため宝箱表示、
+    // それ以外(obj_bed/obj_counter/obj_herb_pot/obj_fill系/噴水/石像等)は非表示。
+    if (
+      id.startsWith('obj_') &&
+      !id.startsWith('obj_deco_') &&
+      !id.startsWith('obj_chest') &&
+      !id.startsWith('obj_bookshelf')
+    ) {
+      if (id.startsWith('obj_seed_') || id.startsWith('obj_tome_') || id === 'obj_parents_relic') {
+        return { key: 'deco_treasure_chest' };
+      }
       return { key: 'invisible' };
     }
     // 宝箱: 実素材(deco_treasure_chest、旧版のexternalImages['chestGQ']相当)が
@@ -676,21 +685,24 @@ export class FieldScene extends Phaser.Scene {
     if (id === 'npc_class_change') return { key: 'npc_priest_classchange', person: true };
     if (id.includes('king')) return { type: 'king' };
     // 宮廷の熟練賢者(旧版のnpcVetSage)。「sage」を含む前に判定する。
-    if (id.includes('vetsage') || id.includes('vet_sage')) return { type: 'vetsage' };
-    // 宮廷の賢者/助言者(旧版のnpcSage)。「sage」というid断片を含まない
-    // npc_story_advisor等も対象に含める(名前が「宮廷賢者」であるため)。
-    if (id.includes('advisor') || id.includes('sage')) return { type: 'sage' };
+    // archmage/spirit/hermit/oracle/ghost は神秘的な存在 → vetsage。
+    if (id.includes('vetsage') || id.includes('vet_sage') || id.includes('archmage') || id.includes('spirit') || id.includes('hermit') || id.includes('oracle') || id.includes('ghost')) return { type: 'vetsage' };
+    // 宮廷の賢者/助言者(旧版のnpcSage)。mage/monk/scholar も同系列。
+    if (id.includes('advisor') || id.includes('sage') || id.includes('mage') || id.includes('monk') || id.includes('scholar')) return { type: 'sage' };
     // 貴族・宮廷書記官(旧版のnpcNoble/npcNobleM)。
     if (id.includes('noble')) return { type: id.includes('_m') || id.endsWith('m') ? 'noble_m' : 'noble' };
     // 侍女(旧版のnpcMaidA/npcMaidB)。
     if (id.includes('maid')) return { type: id.includes('_b') || id.endsWith('b') ? 'maid_b' : 'maid' };
-    if (id.includes('guard') || id.includes('soldier') || id.includes('veteran')) return { type: 'guard' };
-    if (id.includes('elder')) return { type: 'elder' };
+    // knight/captain/herald/warden も兵士・衛兵として扱う。
+    if (id.includes('guard') || id.includes('soldier') || id.includes('veteran') || id.includes('knight') || id.includes('captain') || id.includes('herald') || id.includes('warden')) return { type: 'guard' };
+    // guide は道案内の老人 → elder。
+    if (id.includes('elder') || id.includes('guide')) return { type: 'elder' };
     // 武器屋/バザール/市場の店主(旧版のexternalImages['weaponShop']、
     // drawLargeSpriteLocal()で通常の人物(48px)より大きい64pxで描画される)。
     // 「shop」を含むという理由だけで下のnpcMerchant(行商人)判定に落ちない
     // よう、item_shopより先に判定する。
-    if (id.includes('weapon_shop') || id.includes('bazaar') || id.includes('market') || id === 'npc_strong_weapon_shop') {
+    // npc_shop_weapon/npc_shop_armor のように語順が逆になっているIDも武器屋グラフィックを使う。
+    if (id.includes('weapon_shop') || id.includes('shop_weapon') || id.includes('shop_armor') || id.includes('armor_shop') || id.includes('bazaar') || id.includes('market') || id === 'npc_strong_weapon_shop') {
       return { key: 'npc_weapon_shop', scale: 64 / 48, person: true };
     }
     // 道具屋の店主(旧版のexternalImages['itemShop']、方向別素材を持たない
@@ -698,11 +710,16 @@ export class FieldScene extends Phaser.Scene {
     if (id.includes('item_shop') || id.includes('shop') || id === 'npc_border_shop') {
       return { key: 'npc_item_shop', person: true };
     }
-    if (id.includes('merchant')) return { type: 'merchant' };
+    // smith(鍛冶師)も商人系グラフィックで表示。
+    if (id.includes('merchant') || id.includes('smith')) return { type: 'merchant' };
     if (id.includes('inn')) return { type: 'innkeeper' };
     if (id.includes('child')) return { type: 'child' };
-    if (id.includes('woman')) return { type: 'woman' };
-    if (id.includes('man')) return { type: 'man' };
+    if (id.includes('woman') || id.includes('girl')) return { type: 'woman' };
+    if (id.includes('man') || id.includes('sailor') || id.includes('fisher') || id.includes('diver')) return { type: 'man' };
+    // 碑文・扉・障壁・マーカー等の非人物オブジェクト → 非表示。
+    if (id.includes('inscription') || id.includes('_marker') || id.includes('_door') || id.includes('_gate') || id.includes('throne_distant') || id.includes('_barrier') || id.includes('_seal') || id.includes('_spring')) {
+      return { key: 'invisible' };
+    }
     return { type: 'town' };
   }
 
@@ -1425,14 +1442,15 @@ export class FieldScene extends Phaser.Scene {
   private messageBg?: Phaser.GameObjects.Rectangle;
 
   private createMessageBox(): void {
-    const { width } = this.scale;
+    const { width, height } = this.scale;
+    const fixedH = Math.round(height * 0.25);
     this.messageBg = this.add.rectangle(0, 0, 0, 0, 0x000000, 0.85).setStrokeStyle(2, 0xffffff);
     this.messageText = this.add.text(0, 0, '', {
       fontSize: '13px',
       color: '#ffffff',
       lineSpacing: 4,
       wordWrap: { width: width - 48 },
-    });
+    }).setFixedSize(width - 48, fixedH - 20);
     this.messageBox = this.add.container(0, 0, [this.messageBg, this.messageText]).setScrollFactor(0);
   }
 
@@ -1467,10 +1485,10 @@ export class FieldScene extends Phaser.Scene {
     this.messageText.setText(body + (hasMore ? '\n▼' : ''));
 
     const { width, height } = this.scale;
-    const boxHeight = Math.min(height * 0.55, this.messageText.height + 20);
-    const boxY = height - boxHeight / 2 - 8;
-    this.messageBg.setPosition(width / 2, boxY).setSize(width - 16, boxHeight);
-    this.messageText.setPosition(24, boxY - boxHeight / 2 + 10);
+    const fixedH = Math.round(height * 0.25);
+    const boxY = height - fixedH / 2 - 8;
+    this.messageBg.setPosition(width / 2, boxY).setSize(width - 16, fixedH);
+    this.messageText.setPosition(24, boxY - fixedH / 2 + 10);
   }
 
   private advanceOrCloseMessage(): void {

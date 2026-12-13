@@ -50,6 +50,7 @@ export function openExternalCasino(initialGold: number, onGoldChange: (gold: num
                 });
                 setInterval(()=>{try{const v=eval('credits');if(typeof v==='number')_rG(v);}catch(e){}},500);
                 window.addEventListener('message',e=>{if(e.data&&e.data.type==='initCasino')window._sG=e.data.gold;});
+                (function(){var _o=localStorage.setItem.bind(localStorage);localStorage.setItem=function(k,v){_o(k,v);var n=parseInt(v,10);if(!isNaN(n))_rG(n);};})();
             <\/script>`;
       casinoHtml = casinoHtml.replace('<head>', `<head>\n${baseTag}\n${injectionScript}`);
       const blob = new Blob([casinoHtml], { type: 'text/html' });
@@ -105,10 +106,11 @@ export function openExternalCasino(initialGold: number, onGoldChange: (gold: num
     document.body.appendChild(overlay);
 
     const messageHandler = (e: MessageEvent<CasinoMessage>) => {
+      if (e.source !== iframe.contentWindow) return;
       const data = e.data;
       if (!data) return;
-      if (data.type === 'syncGold' && typeof data.gold === 'number') {
-        currentGold = data.gold;
+      if (data.type === 'syncGold' && typeof data.gold === 'number' && isFinite(data.gold)) {
+        currentGold = Math.max(0, Math.floor(data.gold));
         goldDisplay.innerText = `所持金: ${currentGold} G`;
         onGoldChange(currentGold);
       }
