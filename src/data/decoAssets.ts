@@ -107,10 +107,58 @@ export const EXTRA_DECO_ASSET_NAMES = [
 // 魔法陣・神秘的な床模様は他の家具/壁掛け装飾と違い上を歩けるようにする。
 export const PASSABLE_DECO_IDS = new Set(['obj_deco_magic_circle', 'obj_deco_ornate_floor']);
 
-// 旧版のnpc.scale判定(index.html 11637行): エディタ指定のscaleが無い場合、
-// 石柱系のみ既定で2倍サイズになる。
-const PILLAR_IDS = new Set(['deco_pillar_stone', 'deco_stone_pillar2']);
+// テクスチャキー別のタイル倍率。decoDisplayScale(texKey) で引く。
+// キャラ高さ = TILE_PX * 1.35 = 43px 相当を基準に設定。
+const DECO_SCALE_MAP: Record<string, number> = {
+  // ── 特大 (3.0 tiles = 96px): 大型石像・柱 ──
+  deco_statue_knight: 3.0, deco_statue_hero: 3.0, deco_statue_hero_b: 3.0,
+  deco_statue_woman: 3.0, deco_statue_angel: 2.5, deco_statue_bust: 2.5,
+  deco_statue_lion: 2.5, deco_pillar_stone: 3.0, deco_stone_pillar2: 3.0,
+  deco_gargoyle_gq: 2.5, deco_stained_window_gq: 2.5,
+  // ── 大 (2.5 tiles = 80px): 街灯・噴水・井戸・垂れ幕 ──
+  deco_lamp_post: 2.5, deco_fountain_large: 2.5, deco_well_bucket: 2.5,
+  deco_well_fountain: 2.5, deco_well_small: 2.5, deco_well_stone: 2.5,
+  deco_banner_gq: 2.5, deco_stone_lantern_gq: 2.5,
+  deco_cave_skeleton: 2.5, deco_crystal_torch: 2.0,
+  // ── 中 (2.0 tiles = 64px): 本棚・タンス・ベッド・テーブル・炉 ──
+  deco_bookshelf_gq: 2.0, deco_bookshelf2_gq: 2.0,
+  deco_bookshelf_a: 2.0, deco_bookshelf_b: 2.0,
+  deco_wardrobe_purple: 2.0, deco_fireplace_gq: 2.0,
+  deco_bed_gq: 2.0, deco_bed_blue: 2.0, deco_bed_royal: 2.0,
+  deco_banquet_table: 2.0, deco_counter_wood_gq: 2.0,
+  deco_throne_chair_pair: 2.0, deco_painting_portrait: 2.0,
+  deco_painting_a: 2.0, deco_painting_b: 2.0, deco_painting_c: 2.0,
+  deco_church_window: 2.0, deco_dresser: 2.0,
+  deco_gravestone: 2.0, deco_fence_iron: 2.0, deco_jail_bars: 2.0,
+  deco_camp_tent: 2.0, deco_rowboat: 2.0,
+  // ── 小 (1.5 tiles = 48px): 樽・花瓶・ベンチ・椅子・看板・鍋 ──
+  deco_barrel_a: 1.5, deco_vase_tall: 1.5, deco_bench: 1.5,
+  deco_chair_red: 1.5, deco_crate_gq: 1.5,
+  deco_sign_inn: 1.5, deco_sign_board: 1.5, deco_sign_potion: 1.5,
+  deco_sign_shield: 1.5, deco_sign_animal: 1.5, deco_sign_boot: 1.5,
+  deco_flower_pot_large: 1.5, deco_bones_gq: 1.5,
+  deco_weapon_rack_gq: 1.5, deco_armor_stand_gq: 1.5,
+  deco_ore_cart: 1.5, deco_ore_cart_gem: 1.5, deco_coal_pile: 1.5,
+  deco_rock_pile: 1.5, deco_magic_circle: 1.5,
+  deco_rune_circle_gq: 1.5, deco_arcane_orb_gq: 1.5,
+  // ── 極小 (1.0 tile = 32px): 花・ラグ・床装飾（通行可能な平面オブジェクト）──
+  deco_flower_wild_a: 1.0, deco_flower_bed_a: 1.0, deco_flower_bed_b: 1.0,
+  deco_flower_bed_stone: 1.0, deco_flower_vase_tall: 1.2,
+  deco_rug_red: 1.0, deco_rug_blue: 1.0, deco_ornate_floor: 1.0,
+  deco_magic_circle_gq: 1.0, deco_food_cart: 1.5,
+  deco_market_awning_red_gq: 1.5, deco_market_awning_blue_gq: 1.5,
+  deco_fruit_stall: 1.5, deco_flower_cart_gq: 1.5,
+  // ── 自然 (1.5-2.5): 木・岩・植物 ──
+  deco_sakura_tree: 2.5, deco_forest_tree: 2.5, deco_palm_grove: 2.5,
+  deco_pine_cluster: 2.5, deco_volcano_cone: 2.5,
+  deco_cave_mushroom: 1.5, deco_crystal_blue: 2.0,
+};
 
-export function decoDisplayScale(npcId: string): number {
-  return PILLAR_IDS.has(npcId) ? 2.0 : 1.0;
+// 床貼り付け型（通行可能）は中央基準で描画するためここで識別する。
+export const FLOOR_DECO_KEYS = new Set([
+  'deco_rug_red', 'deco_rug_blue', 'deco_ornate_floor', 'deco_magic_circle',
+]);
+
+export function decoDisplayScale(texKey: string): number {
+  return DECO_SCALE_MAP[texKey] ?? 2.0; // 未登録は 2 tiles をデフォルト
 }

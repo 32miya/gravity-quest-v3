@@ -35,7 +35,7 @@ import {
 import { getPostgameNpcs } from '../data/postgameNpcs';
 import { changeClass, otherJobs } from '../data/classChange';
 import { BASE_FACING_RIGHT, extIdForJob, partyTextureKey } from '../data/partySprites';
-import { decoDisplayScale, PASSABLE_DECO_IDS } from '../data/decoAssets';
+import { decoDisplayScale, FLOOR_DECO_KEYS, PASSABLE_DECO_IDS } from '../data/decoAssets';
 import { computeChokepoints } from '../data/chokepoints';
 import { BET_OPTIONS, blackjackTotal, cardStr, evaluatePokerHand, handStr, newDeck } from '../data/casino';
 import type { Card } from '../data/casino';
@@ -638,13 +638,15 @@ export class FieldScene extends Phaser.Scene {
   // いたため、NPCが左右/上に歩いても表情が変わらず不自然だった)。
   private resolveNpcVisual(
     npc: TownNpc
-  ): { type: string } | { key: string; tint?: number; scale?: number; person?: boolean } {
+  ): { type: string } | { key: string; tint?: number; scale?: number; person?: boolean; deco?: boolean } {
     const id = npc.id.toLowerCase();
     // DECO_REAL_IMAGEにあるものは、同名の手続き生成テクスチャが既に存在する
     // 場合でも実素材を優先する(以前は下のexists()判定に先に一致してしまい
     // 実素材へ切り替わらなかった)。
+    // deco:true を付与することで drawNpcs() がデコ用スケール・下端基準で描画する
+    // (床貼り付け型のラグ/魔法陣は除く)。
     const realKey = FieldScene.DECO_REAL_IMAGE[id];
-    if (realKey) return { key: realKey };
+    if (realKey) return { key: realKey, deco: !FLOOR_DECO_KEYS.has(realKey) };
     if (this.textures.exists(npc.id)) return { key: npc.id }; // npc_elder/npc_guard等、id自体がキーと一致
     // 採取可能アイテム(種/断章)は宝箱グラフィックで表示。
     if (id.startsWith('obj_seed_') || id.startsWith('obj_tome_')) {
@@ -746,19 +748,23 @@ export class FieldScene extends Phaser.Scene {
       // (96/200)等、縦長の肖像画に近い比率の実画像がこの判定に誤ってひっかかり、
       // 装飾用の小さいスケールで縮小表示されてしまう不具合があった。
       const isPerson = 'type' in visual || !!visual.person;
-      const isTallDeco = !isPerson && ((npc.id.startsWith('deco_') && texKey === npc.id) || sprite.height > sprite.width * 1.3);
-      if (isTallDeco) {
-        const scale = decoDisplayScale(npc.id);
+      // DECO_REAL_IMAGEから解決されたオブジェクト(deco:true)、または
+      // 旧来の手続き生成デコ(npc.id==texKey でdeco_プレフィックス)は
+      // 下端基準・DECO_SCALE_MAPのスケールで描画する。
+      const isDecoObj =
+        (!isPerson && 'deco' in visual && visual.deco) ||
+        (!isPerson && npc.id.startsWith('deco_') && texKey === npc.id) ||
+        (!isPerson && sprite.height > sprite.width * 1.3 && !('key' in visual && visual.person));
+      if (isDecoObj) {
+        const scale = decoDisplayScale(texKey);
         const targetH = TILE_PX * scale;
         sprite.setScale(targetH / sprite.height);
         sprite.setOrigin(0.5, 1);
         sprite.setPosition(npc.tileX * TILE_PX + TILE_PX / 2, npc.tileY * TILE_PX + TILE_PX);
       } else {
-        // プレイヤーパーティー(renderPartySprites()、TILE_PX*1.35)と同じ
-        // 見た目の大きさに揃える(以前は0.9倍で縮小されており、NPCだけ
-        // 小さく見える不具合があった)。武器屋の店主は旧版でも
-        // drawLargeSpriteLocal(64px、通常人物48pxの1.33倍)で描画される
-        // ため、visual.scaleが指定されていればさらに掛け合わせる。
+        // 人物系・床貼り付けデコは中央基準・キャラ相当スケール。
+        // 武器屋の店主は旧版でも drawLargeSpriteLocal(64px)で描画されるため
+        // visual.scale が指定されていればさらに掛け合わせる。
         const extraScale = ('type' in visual ? undefined : visual.scale) ?? 1;
         const scale = ((TILE_PX * 1.35) / sprite.height) * extraScale;
         sprite.setScale(scale);
