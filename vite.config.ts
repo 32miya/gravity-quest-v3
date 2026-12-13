@@ -17,8 +17,12 @@ const dirname = import.meta.dirname;
 // data:URIマニフェスト(.singlefile-build/assetManifest.ts、下のaliasが
 // 差し替える)経由で解決する。
 const isSingleFile = process.env.SINGLE_FILE === '1';
+// VITE_BASE=/gravity-quest-v3/ を指定するとGitHub Pages用のベースパスになる。
+// npm run dev はデフォルト(/)のまま動作し、GitHub Actions側でのみ設定する。
+const base = process.env.VITE_BASE ?? '/';
 
 export default defineConfig({
+  base,
   resolve: {
     alias: {
       '@generated/assetManifest': isSingleFile
