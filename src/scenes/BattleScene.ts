@@ -1023,8 +1023,16 @@ export class BattleScene extends Phaser.Scene {
   private log(msg: string): void {
     this.logText.setText(msg);
     const fixedH = BattleScene.BOTTOM_BAND_H - 16;
-    this.messageBg.setSize(this.messageAreaW, fixedH);
-    this.messageBg.setPosition(this.messageAreaX + this.messageAreaW / 2, this.messageAreaBottom - fixedH / 2);
+    // コマンドメニューが閉じているとき（作戦コマンド選択後のメッセージ表示中）は
+    // 右のコマンド窓の分まで横幅を広げてメッセージを見やすくする。
+    const { width } = this.scale;
+    const margin = BattleScene.MARGIN;
+    const w = this.menuTexts.length === 0
+      ? width - margin * 2
+      : this.messageAreaW;
+    this.messageBg.setSize(w, fixedH);
+    this.messageBg.setPosition(this.messageAreaX + w / 2, this.messageAreaBottom - fixedH / 2);
+    this.logText.setFixedSize(w - 20, BattleScene.BOTTOM_BAND_H - 36);
     this.logText.setPosition(this.messageAreaX + 10, this.messageAreaBottom - fixedH + 10);
   }
 
