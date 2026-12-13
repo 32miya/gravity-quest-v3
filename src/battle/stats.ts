@@ -1,5 +1,11 @@
 import { ITEMS } from '../data/items';
-import type { PartyMember } from '../data/types';
+import type { EquipmentSlots, PartyMember } from '../data/types';
+
+// 装備スロットを配列として走査するためのヘルパー。
+const EQUIP_SLOT_KEYS = ['weapon', 'armor', 'shield', 'helmet', 'accessory'] as const;
+function equippedIds(equipment: EquipmentSlots): string[] {
+  return EQUIP_SLOT_KEYS.map((k) => equipment[k]).filter((id): id is string => !!id);
+}
 
 // 旧版のgetAtk()/getDef()をそのまま移植。member.atk/defは「素の値」で、
 // 実戦闘での有効値は装備(weapon/armor/shield/helmet)のpowerを加算して求める。
@@ -24,6 +30,76 @@ export function effectiveDef(member: PartyMember): number {
   const accessory = member.equipment.accessory ? ITEMS[member.equipment.accessory] : null;
   if (accessory?.effect === 'all_stats_up') def += 35;
   return Math.max(0, def);
+}
+
+// パーティ全体の装備から経験値/ゴールド増加倍率を集計する。
+// exp_up / gold_up 1個につき +50%(重複加算)。
+export function partyRewardMult(party: PartyMember[], effect: 'exp_up' | 'gold_up'): number {
+  let bonus = 0;
+  for (const m of party) {
+    for (const id of equippedIds(m.equipment)) {
+      if (ITEMS[id]?.effect === effect) bonus += 0.5;
+    }
+  }
+  return 1 + bonus;
+}
+
+// 素早さ実効値。装備の speed_up / all_stats_up を反映。
+export function effectiveSpd(member: PartyMember): number {
+  let spd = member.spd ?? 10;
+  const accessory = member.equipment.accessory ? ITEMS[member.equipment.accessory] : null;
+  if (accessory?.effect === 'speed_up') spd = Math.floor(spd * 2);
+  if (accessory?.effect === 'all_stats_up') spd += 20;
+  return Math.max(1, spd);
+}
+
+// 呪文威力倍率。spell_power_up(+25%/個)と spell_power_double(×2)を全スロットで集計。
+export function spellPowerMult(equipment: EquipmentSlots): number {
+  let bonus = 0;
+  let doubled = false;
+  for (const id of equippedIds(equipment)) {
+    const effect = ITEMS[id]?.effect;
+    if (effect === 'spell_power_double') doubled = true;
+    else if (effect === 'spell_power_up') bonus += 0.25;
+  }
+  return (1 + bonus) * (doubled ? 2 : 1);
+}
+
+// 実際の消費MP。mp_cost_zero=0、mp_cost_reduce=各-25%(下限1)。
+export function effectiveSpellCost(member: PartyMember, baseCost: number): number {
+  let reduceCount = 0;
+  for (const id of equippedIds(member.equipment)) {
+    const effect = ITEMS[id]?.effect;
+    if (effect === 'mp_cost_zero') return 0;
+    if (effect === 'mp_cost_reduce') reduceCount++;
+  }
+  if (reduceCount === 0) return baseCost;
+  const mult = Math.max(0.3, 1 - 0.25 * reduceCount);
+  return Math.max(1, Math.floor(baseCost * mult));
+}
+
+// 毎ラウンド開始時のMP自然回復量。mp_regen=5、mp_regen_large=15。
+export function mpRegenPerRound(member: PartyMember): number {
+  let total = 0;
+  for (const id of equippedIds(member.equipment)) {
+    const effect = ITEMS[id]?.effect;
+    if (effect === 'mp_regen') total += 5;
+    else if (effect === 'mp_regen_large') total += 15;
+  }
+  return total;
+}
+
+// 歩行時のMP/HP回復量(フィールドで1歩ごとに呼ぶ)。
+// walk_mp_regen / hp_regen_walk を集計する。
+export function walkRegen(member: PartyMember): { mp: number; hp: number } {
+  let mp = 0;
+  let hp = 0;
+  for (const id of equippedIds(member.equipment)) {
+    const effect = ITEMS[id]?.effect;
+    if (effect === 'walk_mp_regen') mp += 1;
+    else if (effect === 'hp_regen_walk' || effect === 'regen_hp') hp += 1;
+  }
+  return { mp, hp };
 }
 
 // 旧版の_autoMostInjuredAlly/_autoDeadAllyをそのまま移植。

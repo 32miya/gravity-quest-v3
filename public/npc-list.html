@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NPC グラフィック一覧</title>
+<style>
+  body { background:#1a1a2e; color:#fff; font-family:monospace; padding:16px; margin:0; }
+  h1 { font-size:16px; color:#ffe080; margin:0 0 16px; }
+  h2 { font-size:13px; color:#88ccff; margin:24px 0 8px; border-bottom:1px solid #334; padding-bottom:4px; }
+  .grid { display:flex; flex-wrap:wrap; gap:8px; }
+  .card {
+    background:#2a2a44; border:1px solid #445; border-radius:6px;
+    padding:8px; width:140px; cursor:pointer; transition:border-color .15s;
+    display:flex; flex-direction:column; align-items:center; gap:4px;
+  }
+  .card:hover { border-color:#ffe080; }
+  .card.selected { border-color:#ff4444; background:#3a1a1a; }
+  .sprites { display:flex; gap:4px; align-items:center; }
+  .sprites img { image-rendering:pixelated; height:48px; width:auto; background:#333; }
+  .sprites img.single { height:64px; }
+  .npc-id { font-size:9px; color:#aaa; word-break:break-all; text-align:center; line-height:1.3; }
+  .npc-name { font-size:11px; color:#ffe080; text-align:center; }
+  .graphic-label { font-size:10px; color:#88ccff; }
+  .note { font-size:11px; color:#ff8888; margin:8px 0; }
+  #selected-info { position:fixed; top:8px; right:8px; background:#2a2a44; border:2px solid #ffe080;
+    border-radius:8px; padding:12px; max-width:260px; font-size:12px; display:none; }
+  #selected-info h3 { margin:0 0 8px; color:#ffe080; font-size:13px; }
+  #selected-info .close { cursor:pointer; float:right; color:#aaa; }
+</style>
+</head>
+<body>
+<h1>NPC グラフィック一覧 ― カードをクリックすると詳細表示</h1>
+<div id="selected-info">
+  <span class="close" onclick="this.parentElement.style.display='none'">✕</span>
+  <h3 id="si-name"></h3>
+  <div id="si-id" style="color:#aaa;font-size:11px;margin-bottom:6px;"></div>
+  <div id="si-graphic" style="color:#88ccff;margin-bottom:6px;"></div>
+  <div id="si-sprites"></div>
+</div>
+
+<script>
+const BASE = 'assets/images/';
+
+const TYPES = {
+  child:      { label:'child（子供）',       imgs:['npc_child_front','npc_child_side','npc_child_back'] },
+  elder:      { label:'elder（老人）',        imgs:['npc_elder_front','npc_elder_side','npc_elder_back'] },
+  guard:      { label:'guard（衛兵・騎士）',  imgs:['npc_guard_front','npc_guard_side','npc_guard_back'] },
+  innkeeper:  { label:'innkeeper（宿屋）',    imgs:['npc_innkeeper_front','npc_innkeeper_side','npc_innkeeper_back'] },
+  king:       { label:'king（王様）',         imgs:['npc_king_front','npc_king_side','npc_king_back'] },
+  maid:       { label:'maid（侍女A）',        imgs:['npc_maid_front','npc_maid_side','npc_maid_back'] },
+  maid_b:     { label:'maid_b（侍女B）',      imgs:['npc_maid_b_front','npc_maid_b_side','npc_maid_b_back'] },
+  man:        { label:'man（男性市民）',       imgs:['npc_man_front','npc_man_side','npc_man_back'] },
+  merchant:   { label:'merchant（商人）',     imgs:['npc_merchant_front','npc_merchant_side','npc_merchant_back'] },
+  noble:      { label:'noble（貴族女）',      imgs:['npc_noble_front','npc_noble_side','npc_noble_back'] },
+  noble_m:    { label:'noble_m（貴族男）',    imgs:['npc_noble_m_front','npc_noble_m_side','npc_noble_m_back'] },
+  sage:       { label:'sage（賢者）',         imgs:['npc_sage_front','npc_sage_side','npc_sage_back'] },
+  town:       { label:'town（汎用男）',       imgs:['npc_town_front','npc_town_side','npc_town_back'] },
+  town_woman: { label:'town_woman（汎用女）', imgs:['npc_town_woman_front','npc_town_woman_side','npc_town_woman_back'] },
+  vetsage:    { label:'vetsage（老賢者）',    imgs:['npc_vetsage_front','npc_vetsage_side','npc_vetsage_back'] },
+  woman:      { label:'woman（女性市民）',    imgs:['npc_woman_front','npc_woman_side','npc_woman_back'] },
+  weapon_shop:{ label:'weapon_shop（武器屋）', imgs:['npc_weapon_shop'], single:true },
+  item_shop:  { label:'item_shop（道具屋）',  imgs:['npc_item_shop'], single:true },
+  priest:     { label:'priest（神父）',       imgs:['npc_priest'], single:true },
+  casino_bunny:{ label:'casino_bunny（カジノ）', imgs:['npc_casino_bunny'], single:true },
+};
+
+// NPC割り当てデータ
+const NPCS = [
+  // child
+  {id:'npc_bar_child_01', name:'子供', g:'child'},
+  {id:'npc_eden_child', name:'少女シア', g:'child'},
+  {id:'npc_fisher_child', name:'漁師の子', g:'child'},
+  {id:'npc_gar_child_01', name:'子供', g:'child'},
+  {id:'npc_town_child', name:'元気な子供', g:'child'},
+  // elder
+  {id:'npc_cave_ice_guide', name:'氷窟の霊', g:'elder'},
+  {id:'npc_eden_elder', name:'長老ガルドス', g:'elder'},
+  {id:'npc_elf_elder', name:'エルフの長老', g:'elder'},
+  {id:'npc_gar_elder_01', name:'街の老人', g:'elder'},
+  {id:'npc_gar_elder_w_01', name:'老婆', g:'elder'},
+  {id:'npc_guide_02', name:'村長', g:'elder'},
+  {id:'npc_guide_03', name:'案内人', g:'elder'},
+  {id:'npc_guide_demon', name:'旅の案内人', g:'elder'},
+  {id:'npc_guide_east_tower', name:'旅の案内人', g:'elder'},
+  {id:'npc_guide_north', name:'旅の案内人', g:'elder'},
+  {id:'npc_guide_south', name:'旅の案内人', g:'elder'},
+  {id:'npc_oasis_elder', name:'老砂漠人', g:'elder'},
+  {id:'npc_oasis_guide', name:'砂漠の案内人', g:'elder'},
+  {id:'npc_rosalia_elder', name:'花街の長老', g:'elder'},
+  {id:'npc_town_elder', name:'お婆さん', g:'elder'},
+  // guard
+  {id:'npc_castle_guard_a', name:'衛兵', g:'guard'},
+  {id:'npc_castle_guard_b', name:'侍従', g:'guard'},
+  {id:'npc_castle_soldier_l', name:'兵士', g:'guard'},
+  {id:'npc_castle_soldier_r', name:'兵士', g:'guard'},
+  {id:'npc_coral_captain', name:'海峡の船長', g:'guard'},
+  {id:'npc_darkspire_guard', name:'闇の衛兵', g:'guard'},
+  {id:'npc_deserta_soldier', name:'砂漠の衛兵', g:'guard'},
+  {id:'npc_estoria_herald', name:'伝令の使者', g:'guard'},
+  {id:'npc_estoria_herald_city', name:'王国の伝令', g:'guard'},
+  {id:'npc_estoria_knight', name:'近衛騎士', g:'guard'},
+  {id:'npc_estoria_soldier', name:'衛兵', g:'guard'},
+  {id:'npc_exit_guard', name:'衛兵', g:'guard'},
+  {id:'npc_frontier_guard', name:'村の衛兵', g:'guard'},
+  {id:'npc_kagane_guard', name:'カガネの衛兵', g:'guard'},
+  {id:'npc_nord_captain', name:'港の船長', g:'guard'},
+  {id:'npc_south_captain', name:'南海の船長', g:'guard'},
+  {id:'npc_story_veteran', name:'歴戦の兵士', g:'guard'},
+  {id:'npc_zarmo_knight', name:'古城の衛兵', g:'guard'},
+  // innkeeper
+  {id:'npc_innkeeper', name:'宿屋の主人', g:'innkeeper'},
+  {id:'npc_inn_frontier', name:'宿屋のおばさん', g:'innkeeper'},
+  // king
+  {id:'npc_deserta_king', name:'デセルタ王', g:'king'},
+  {id:'npc_estoria_king', name:'エストリア王', g:'king'},
+  {id:'npc_gramnia_king', name:'国王ボルド', g:'king'},
+  {id:'npc_kagane_king', name:'カガネ王', g:'king'},
+  {id:'npc_zarmo_king_spirit', name:'ザーモ王の霊', g:'king'},
+  // maid
+  {id:'npcMaidB', name:'メイドB', g:'maid'},
+  // man
+  {id:'npc_bar_fisherman_01', name:'海の男', g:'man'},
+  {id:'npc_coral_diver', name:'潜水士', g:'man'},
+  {id:'npc_field_fisherman', name:'釣り人', g:'man'},
+  {id:'npc_fisher_old', name:'老漁師', g:'man'},
+  {id:'npc_fisher_wife', name:'漁師の妻 ⚠️', g:'man'},
+  {id:'npc_frost_shaman', name:'氷の巫女 ⚠️', g:'man'},
+  {id:'npc_gar_fisherman_01', name:'元漁師', g:'man'},
+  {id:'npc_nord_sailor', name:'老水夫', g:'man'},
+  {id:'npc_pirate_sailor', name:'海賊の部下', g:'man'},
+  {id:'npc_salmon_fisher', name:'漁師', g:'man'},
+  {id:'npc_south_diver', name:'珊瑚の潜水士', g:'man'},
+  {id:'npc_sub_richman', name:'大富豪', g:'man'},
+  // merchant
+  {id:'npc_kagane_smith', name:'鍛冶頭ドルバ', g:'merchant'},
+  {id:'npc_merchant', name:'武器屋の主人', g:'merchant'},
+  {id:'npc_merchant_01', name:'商人', g:'merchant'},
+  {id:'npc_merchant_02', name:'行商人', g:'merchant'},
+  {id:'npc_merchant_farm', name:'農作物の商人', g:'merchant'},
+  {id:'npc_merchant_fur', name:'毛皮の商人', g:'merchant'},
+  {id:'npc_merchant_south', name:'南市場の商人', g:'merchant'},
+  {id:'npc_nord_merchant', name:'旅商人', g:'merchant'},
+  {id:'npc_oasis_merchant', name:'砂漠の商人', g:'merchant'},
+  {id:'npc_sub_smith', name:'伝説の鍛冶屋', g:'merchant'},
+  {id:'npc_town_merchant', name:'旅の商人', g:'merchant'},
+  // noble
+  {id:'npc_gar_noblewoman', name:'貴族の令嬢', g:'noble'},
+  // sage
+  {id:'npc_coral_scholar', name:'海の学者', g:'sage'},
+  {id:'npc_dharma_monk_l', name:'修道士', g:'sage'},
+  {id:'npc_dharma_monk_r', name:'修道士', g:'sage'},
+  {id:'npc_dharma_scholar_2f', name:'古参の修道士', g:'sage'},
+  {id:'npc_elf_mage', name:'エルフの魔法使い', g:'sage'},
+  {id:'npc_estoria_sage', name:'宮廷賢者', g:'sage'},
+  {id:'npc_field_monk', name:'旅の僧侶', g:'sage'},
+  {id:'npc_magic_tower_mage_a', name:'魔法使い研究生', g:'sage'},
+  {id:'npc_magic_tower_mage_b', name:'高位魔術師', g:'sage'},
+  {id:'npc_story_advisor', name:'宮廷賢者バルダック', g:'sage'},
+  {id:'npc_sub_mage', name:'大魔導士', g:'sage'},
+  {id:'npc_tower_sage', name:'塔の賢者', g:'sage'},
+  // vetsage
+  {id:'npc_darkspire_spirit', name:'幽閉された魂', g:'vetsage'},
+  {id:'npc_desert_spirit', name:'砂漠の亡霊', g:'vetsage'},
+  {id:'npc_deserta_oracle', name:'砂漠の預言者', g:'vetsage'},
+  {id:'npc_dragon_spirit', name:'竜霊グラドス', g:'vetsage'},
+  {id:'npc_dungeon_ghost', name:'さまよう霊', g:'vetsage'},
+  {id:'npc_lava_spirit', name:'炎の精霊', g:'vetsage'},
+  {id:'npc_magic_tower_archmage', name:'大魔導士', g:'vetsage'},
+  {id:'npc_north_castle_ghost', name:'廃城の魔道士の霊', g:'vetsage'},
+  {id:'npc_north_ghost_1', name:'古城の亡霊', g:'vetsage'},
+  {id:'npc_north_ghost_2', name:'さまよう霊', g:'vetsage'},
+  {id:'npc_sea_spirit', name:'海の精霊', g:'vetsage'},
+  {id:'npc_story_hermit', name:'野の賢者', g:'vetsage'},
+  // woman
+  {id:'npc_bar_woman_01', name:'市場の女性', g:'woman'},
+  {id:'npc_frontier_girl', name:'村の少女', g:'woman'},
+  {id:'npc_gar_woman_01', name:'市場の女', g:'woman'},
+  {id:'npc_rosalia_girl', name:'花売りの少女', g:'woman'},
+  {id:'npc_sky_dragon_girl', name:'アリア', g:'woman'},
+  // town
+  {id:'npc_2nd_survivor', name:'退役騎士ガリード', g:'town'},
+  {id:'npc_bar_young_01', name:'若い商人', g:'town'},
+  {id:'npc_blackjack_dealer', name:'ブラックジャック卓の案内人', g:'town'},
+  {id:'npc_darkspire_prisoner', name:'囚われの騎士', g:'town'},
+  {id:'npc_eden_poet', name:'吟遊詩人カルロ', g:'town'},
+  {id:'npc_eden_rebel', name:'反乱軍の隊長', g:'town'},
+  {id:'npc_eden_refugee', name:'城下町の難民', g:'town'},
+  {id:'npc_elf_archer', name:'エルフの射手', g:'town'},
+  {id:'npc_estoria_citizen_a', name:'市民', g:'town'},
+  {id:'npc_estoria_queen', name:'王妃', g:'town'},
+  {id:'npc_frost_chief', name:'雪の長老', g:'town'},
+  {id:'npc_frost_hunter', name:'雪原の猟師', g:'town'},
+  {id:'npc_gar_dancer', name:'踊り子', g:'town'},
+  {id:'npc_gar_traveler', name:'旅人', g:'town'},
+  {id:'npc_gar_young_01', name:'若者', g:'town'},
+  {id:'npc_magic_tower_keeper', name:'塔の番人', g:'town'},
+  {id:'npc_poker_dealer', name:'賭場の胴元', g:'town'},
+  {id:'npc_port_town', name:'港町ポートピア', g:'town'},
+  {id:'npc_rosalia_bard', name:'吟遊詩人', g:'town'},
+  {id:'npc_salmon_chief', name:'漁村の長', g:'town'},
+  {id:'npc_salmon_trader', name:'魚商人', g:'town'},
+  {id:'npc_ship_owner', name:'船乗り', g:'town'},
+  {id:'npc_story_citizen', name:'心配性の市民', g:'town'},
+  {id:'npc_story_wounded', name:'傷ついた旅人', g:'town'},
+  {id:'npc_sub_rumor', name:'マルコ', g:'town'},
+  {id:'npc_town_bard', name:'旅の吟遊詩人', g:'town'},
+  {id:'npc_villager_03', name:'農夫', g:'town'},
+  {id:'npc_villager_04', name:'旅人', g:'town'},
+  {id:'npc_zarmo_sorceress', name:'闇の魔女', g:'town'},
+  // shop/special
+  {id:'npc_shop_weapon', name:'武器屋', g:'weapon_shop'},
+  {id:'npc_shop_armor', name:'防具屋', g:'weapon_shop'},
+  {id:'npc_shop_tool', name:'道具屋', g:'item_shop'},
+  {id:'npc_priest', name:'神父', g:'priest'},
+  {id:'npc_casino_bunny', name:'バニーガール', g:'casino_bunny'},
+];
+
+function makeSprites(gKey) {
+  const t = TYPES[gKey];
+  if (!t) return '';
+  return t.imgs.map(k => `<img src="${BASE}${k}.png" class="${t.single?'single':''}" title="${k}">`).join('');
+}
+
+// グループ別に描画
+const groups = {};
+NPCS.forEach(n => { if (!groups[n.g]) groups[n.g] = []; groups[n.g].push(n); });
+
+const app = document.body;
+Object.entries(TYPES).forEach(([gKey, tDef]) => {
+  const npcs = groups[gKey] || [];
+  if (npcs.length === 0) return;
+  const h2 = document.createElement('h2');
+  h2.innerHTML = `${tDef.label} <span style="color:#aaa;font-size:11px">(${npcs.length}件)</span> — 現在のグラフィック: <span style="display:inline-flex;gap:3px;vertical-align:middle">${makeSprites(gKey)}</span>`;
+  app.appendChild(h2);
+  const grid = document.createElement('div');
+  grid.className = 'grid';
+  npcs.forEach(npc => {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.innerHTML = `
+      <div class="sprites">${makeSprites(npc.g)}</div>
+      <div class="npc-name">${npc.name}</div>
+      <div class="npc-id">${npc.id}</div>
+    `;
+    card.onclick = () => {
+      document.querySelectorAll('.card.selected').forEach(c=>c.classList.remove('selected'));
+      card.classList.add('selected');
+      const si = document.getElementById('selected-info');
+      document.getElementById('si-name').textContent = npc.name;
+      document.getElementById('si-id').textContent = npc.id;
+      document.getElementById('si-graphic').textContent = '現在: ' + TYPES[npc.g]?.label;
+      document.getElementById('si-sprites').innerHTML = `<div style="display:flex;gap:6px;margin-top:8px">${makeSprites(npc.g)}</div>`;
+      si.style.display = 'block';
+    };
+    grid.appendChild(card);
+  });
+  app.appendChild(grid);
+});
+
+// 利用可能グラフィック一覧
+const h2all = document.createElement('h2');
+h2all.textContent = '── 利用可能なグラフィック種別（全16種）──';
+app.appendChild(h2all);
+const allGrid = document.createElement('div');
+allGrid.className = 'grid';
+Object.entries(TYPES).forEach(([gKey, tDef]) => {
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.style.width = '160px';
+  card.innerHTML = `<div class="sprites">${makeSprites(gKey)}</div><div class="graphic-label">${tDef.label}</div>`;
+  allGrid.appendChild(card);
+});
+app.appendChild(allGrid);
+</script>
+</body>
+</html>

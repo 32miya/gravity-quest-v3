@@ -155,12 +155,14 @@ export function calculateMonsterAttack(monster: MonsterDef, target: PartyMember,
 }
 
 // 旧版のcastSpell()内、attack型呪文のダメージ計算(elemMult込み)を移植したもの。
-export function calculateSpellDamage(baseValue: number, spellElement: string | null | undefined, monster: MonsterDef): { value: number; elemResult: DamageResult['elemResult']; immune: boolean } {
+// powerMult: 装備の呪文威力上昇効果(spell_power_up/spell_power_double、
+// src/battle/stats.ts spellPowerMult参照)。既定1倍。
+export function calculateSpellDamage(baseValue: number, spellElement: string | null | undefined, monster: MonsterDef, powerMult = 1): { value: number; elemResult: DamageResult['elemResult']; immune: boolean } {
   if (monster.traits?.includes('magic_immunity')) {
     return { value: 0, elemResult: 'normal', immune: true };
   }
   const elemMult = getElementMultiplier(spellElement, monster.traits);
   const elemResult: DamageResult['elemResult'] = elemMult >= 1.5 ? 'weak' : elemMult < 1 ? 'resist' : 'normal';
-  const value = Math.max(1, Math.floor((baseValue + (Math.floor(Math.random() * 10) - 5)) * elemMult));
+  const value = Math.max(1, Math.floor((baseValue + (Math.floor(Math.random() * 10) - 5)) * elemMult * powerMult));
   return { value, elemResult, immune: false };
 }

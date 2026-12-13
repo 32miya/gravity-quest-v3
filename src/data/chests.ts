@@ -60,11 +60,43 @@ export interface ChestReward {
   gold?: number;
 }
 
+// 宝箱IDに対して固定の報酬を返すテーブル。
+// IDの意味をそのまま報酬に反映し、「開けたのに違うものが出た」問題を解消する。
+export const FIXED_CHEST_TABLE: Record<string, ChestReward> = {
+  obj_chest_gold_500:    { gold: 500 },
+  obj_chest_seed_hp:     { itemId: 'i15' },   // たいりょくのたね
+  obj_chest_seed_mp:     { itemId: 'i16' },   // まなのたね
+  obj_chest_seed_speed:  { itemId: 'i13' },   // すばやさのたね
+  obj_chest_seed_str:    { itemId: 'i12' },   // ちからのたね
+  obj_chest_seed_def:    { itemId: 'i14' },   // まもりのたね
+  obj_chest_seed_life:   { itemId: 'i17' },   // いのちのきのみ
+  obj_chest_elixir:      { itemId: 'i05' },   // 世界樹の葉（全体最高の回復アイテム）
+  obj_chest_rare_sword:  { itemId: 'w_star_sword' }, // 星砕きの剣
+  obj_chest_star_frag:   { itemId: 'i_star_frag' },
+  obj_chest_star_frag2:  { itemId: 'i_star_frag' },
+  obj_chest_star_frag3:  { itemId: 'i_star_frag' },
+  obj_chest_sea_armor:   { itemId: 'a_sea_armor' },     // 海竜の鎧
+  obj_chest_sea_ring:    { itemId: 'acc_sea_ring' },    // 波濤の指輪
+  obj_chest_pirate_a:    { gold: 2000 },
+  obj_chest_pirate_b:    { itemId: 'acc_arc_grimoire' }, // アークの魔道書
+  obj_chest_kagane_axe:  { itemId: 'w_kagane_axe' },   // 鉄嵐の斧
+  obj_chest_king_gift_1: { itemId: 'w_arc_staff' },     // 大賢者アークの魔杖
+  obj_chest_king_gift_2: { itemId: 'acc_star_bracelet' }, // 星降る腕輪
+  obj_chest_king_gift_3: { itemId: 'x20' },             // 黄金のブローチ
+  obj_chest_king_gift_4: { itemId: 'x19' },             // 知恵の書のペンダント
+  obj_chest_king_gift_5: { gold: 10000 },
+};
+
 // 旧版のcheckAction()内、宝箱(obj_chest_*)を開けた際の抽選ロジックを移植。
 // id に'weapon'を含む→武器(旧版の実装上、除外条件の都合でshieldも含む)、
 // 'armor'を含む→防具/兜/装飾品、それ以外→道具から抽選する。
 // 該当プールが空ならゴールド(50〜349G)を代わりに渡す。
 export function resolveChestReward(npcId: string): ChestReward {
+  // 1. 固定報酬テーブル（IDに意味が設定された宝箱）
+  const fixed = FIXED_CHEST_TABLE[npcId];
+  if (fixed) return fixed;
+
+  // 2. ダンジョン固有のレア装備テーブル
   const rareId = RARE_CHEST_TABLE[npcId];
   if (rareId && ITEMS[rareId]) return { itemId: rareId };
 

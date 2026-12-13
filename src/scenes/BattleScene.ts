@@ -5,9 +5,9 @@ import { BOSSES, BOSS_DEFEAT_FLAG, resolveDynamicBoss } from '../data/bosses';
 import { SUBQUEST_MONSTERS } from '../data/subquests';
 import { ITEMS } from '../data/items';
 import { SPELLS } from '../data/spells';
-import { mostInjuredAlly, deadAlly } from '../battle/stats';
+import { mostInjuredAlly, deadAlly, spellPowerMult, mpRegenPerRound, effectiveSpellCost, partyRewardMult, effectiveDef } from '../battle/stats';
 import { applyLevelUps } from '../battle/leveling';
-import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, getPhysicalReflectPct, statusResistMultiplier } from '../battle/combat';
+import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, getPhysicalReflectPct, statusResistMultiplier, getIncomingDamageMult } from '../battle/combat';
 import { handleBossVictorySQ } from '../data/substories';
 import { decideAutoAction, STRATEGY_NAMES, STRATEGY_ORDER } from '../battle/autoBattle';
 import type { AutoStrategy } from '../battle/autoBattle';
@@ -337,6 +337,12 @@ export class BattleScene extends Phaser.Scene {
   }
 
   private startRound(): void {
+    // 装備によるMP自然回復(mp_regen/mp_regen_large)。
+    this.party.forEach((m) => {
+      if (m.hp <= 0) return;
+      const regen = mpRegenPerRound(m);
+      if (regen > 0) m.mp = Math.min(m.maxMp, m.mp + regen);
+    });
     const hadStatusEvent = this.decrementBuffTurns();
     this.turnOrder = this.party.filter((m) => m.hp > 0);
     this.turnIndex = 0;
@@ -588,9 +594,10 @@ export class BattleScene extends Phaser.Scene {
     }
     const options: MenuOption[] = usable.map((id) => {
       const spell = SPELLS[id];
-      const disabled = actor.mp < spell.mp;
+      const cost = effectiveSpellCost(actor, spell.mp);
+      const disabled = actor.mp < cost;
       return {
-        label: `${spell.name}(MP${spell.mp})`,
+        label: `${spell.name}(MP${cost})`,
         disabled,
         action: () => this.castSpell(actor, spell.id),
       };
@@ -708,7 +715,7 @@ export class BattleScene extends Phaser.Scene {
 
   private executeCastSpell(actor: PartyMember, spell: SpellDef, singleTarget: EnemyInstance | undefined): void {
     this.busy = true;
-    actor.mp -= spell.mp;
+    actor.mp -= effectiveSpellCost(actor, spell.mp);
     this.playSpellCastSe(spell);
     // 属性別の視覚エフェクト(旧版のplaySpellEffect()、src/battle/spellEffects.ts参照)。
     // 攻撃/敵デバフは敵の位置(複数対象時は中心)、回復/味方バフはパーティステータス欄付近。
@@ -734,8 +741,9 @@ export class BattleScene extends Phaser.Scene {
       const targets = spell.target === 'enemies' ? this.aliveEnemies() : [singleTarget!];
       const lines = [`${actor.name}は ${spell.name}を となえた！`];
       let anyHit = false;
+      const powerMult = spellPowerMult(actor.equipment);
       for (const enemy of targets) {
-        const result = calculateSpellDamage(spell.value, spell.element, enemy.def);
+        const result = calculateSpellDamage(spell.value, spell.element, enemy.def, powerMult);
         if (result.immune) {
           lines.push(`${enemy.displayName}には まほうが ぜんぜん きかない！`);
           continue;
@@ -813,14 +821,34 @@ export class BattleScene extends Phaser.Scene {
     this.time.delayedCall(900, () => this.afterActorTurn());
   }
 
+  // 戦闘中に効果が発動するtoolアイテムのeffect一覧。これ以外は戦闘中には
+  // 使っても意味がないため、消費せず「今は つかえない」で弾く(重大な
+  // 消費バグ対策: 以前は未対応効果でも先に所持品から削除していた)。
+  private static readonly BATTLE_USABLE_EFFECTS = new Set([
+    'hp_recovery', 'mp_recovery', 'cure_poison', 'cure_paralyze', 'revive',
+    'at_plus', 'def_plus', 'spd_plus', 'hp_plus', 'mp_plus', 'life_nut',
+  ]);
+
   private useItem(actor: PartyMember, itemIndex: number): void {
     const itemId = actor.inventory[itemIndex];
     const item = ITEMS[itemId];
     this.clearMenu();
     this.busy = true;
+
+    // 戦闘中に効果のないアイテムは消費せずに弾く。
+    if (!item || !item.effect || !BattleScene.BATTLE_USABLE_EFFECTS.has(item.effect)) {
+      this.log(`${actor.name}は ${item ? item.name : itemId}を つかおうとした……\nしかし 戦闘中には つかえない！`);
+      this.time.delayedCall(900, () => {
+        this.busy = false;
+        this.promptNextActor();
+      });
+      return;
+    }
+
+    // ここから先は効果があるので消費する。
     actor.inventory.splice(itemIndex, 1);
 
-    if (item?.effect === 'hp_recovery') {
+    if (item.effect === 'hp_recovery') {
       AudioManager.playSe(this, 'heal');
       const target = mostInjuredAlly(this.party);
       if (target) {
@@ -830,18 +858,58 @@ export class BattleScene extends Phaser.Scene {
       } else {
         this.log(`${actor.name}は ${item.name}を つかった！`);
       }
-    } else if (item?.effect === 'cure_poison') {
+    } else if (item.effect === 'mp_recovery') {
+      AudioManager.playSe(this, 'heal');
+      const target = this.party.filter((m) => m.hp > 0).reduce<PartyMember | null>((a, b) => (!a || b.mp / b.maxMp < a.mp / a.maxMp ? b : a), null) ?? actor;
+      const restored = Math.min(target.maxMp - target.mp, item.value ?? 0);
+      target.mp += restored;
+      this.log(`${actor.name}は ${item.name}を つかった！\n${target.name}の MPが ${restored} かいふくした！`);
+    } else if (item.effect === 'cure_poison') {
       // 旧版index.html 17701行付近と同じ文言(毒消し草等)。SEは通常の回復とは
       // 別の専用音(status_cure)を鳴らす(index.html 16032〜16033行付近)。
       AudioManager.playSe(this, 'status_cure');
       const target = this.party.find((m) => m.hp > 0 && m.isPoisoned) ?? actor;
       target.isPoisoned = false;
       this.log(`${actor.name}は ${item.name}を つかった！\n${target.name}の どくが きえた！`);
+    } else if (item.effect === 'cure_paralyze') {
+      AudioManager.playSe(this, 'status_cure');
+      const target = this.party.find((m) => m.hp > 0 && m.tmpSleep && m.tmpSleep > 0) ?? actor;
+      target.tmpSleep = 0;
+      this.log(`${actor.name}は ${item.name}を つかった！\n${target.name}の マヒが とけた！`);
+    } else if (item.effect === 'revive') {
+      const target = deadAlly(this.party);
+      if (target) {
+        AudioManager.playSe(this, 'heal');
+        target.hp = Math.floor(target.maxHp / 2);
+        target.isPoisoned = false;
+        target.tmpSleep = 0;
+        this.log(`${actor.name}は ${item.name}を つかった！\n${target.name}は いきかえった！`);
+      } else {
+        // 蘇生対象がいない → 消費を取り消して弾く
+        actor.inventory.splice(itemIndex, 0, itemId);
+        this.log(`${actor.name}は ${item.name}を つかおうとしたが、\n対象が いなかった……`);
+      }
     } else {
-      this.log(`${actor.name}は ${item ? item.name : itemId}を つかった！`);
+      // 種・木の実系: 能力値を恒久的に上昇させる。
+      const g = this.applySeedEffect(actor, item.effect);
+      this.log(`${actor.name}は ${item.name}を つかった！\n${g}`);
     }
     this.updatePartyStatus();
+    this.updateHpDisplay();
     this.time.delayedCall(900, () => this.afterActorTurn());
+  }
+
+  // 種・木の実の恒久能力上昇(旧版のステータス加算を移植)。
+  private applySeedEffect(actor: PartyMember, effect: string): string {
+    switch (effect) {
+      case 'at_plus': actor.atk += 3; return `${actor.name}の ちからが あがった！`;
+      case 'def_plus': actor.def += 3; return `${actor.name}の みのまもりが あがった！`;
+      case 'spd_plus': actor.spd += 3; return `${actor.name}の すばやさが あがった！`;
+      case 'hp_plus': actor.maxHp += 10; actor.hp += 10; return `${actor.name}の さいだいHPが あがった！`;
+      case 'mp_plus': actor.maxMp += 8; actor.mp += 8; return `${actor.name}の さいだいMPが あがった！`;
+      case 'life_nut': actor.maxHp += 25; actor.hp += 25; return `${actor.name}の さいだいHPが 大きく あがった！`;
+      default: return '';
+    }
   }
 
   private commandFlee(): void {
@@ -937,32 +1005,86 @@ export class BattleScene extends Phaser.Scene {
       this.time.delayedCall(700, () => this.promptNextEnemyAction());
       return;
     }
-    // パニック/幻惑(tmpBlind)状態だと5割の確率で攻撃が外れる。
-    if (enemy.tmpBlind > 0 && Math.random() < 0.5) {
-      this.log(`${enemy.displayName}の こうげき！\nしかし まぼろしに つつまれて こうげきが あたらない！`);
-      this.time.delayedCall(700, () => this.promptNextEnemyAction());
+
+    // HP自動回復(hp_regen): 手番開始時に最大HPの8%を回復する。
+    if (enemy.def.traits?.includes('hp_regen') && enemy.hp < enemy.def.maxHp) {
+      const heal = Math.floor(enemy.def.maxHp * 0.08);
+      enemy.hp = Math.min(enemy.def.maxHp, enemy.hp + heal);
+      this.updateHpDisplay();
+    }
+
+    // 行動回数を特性から決定する(three_actions=3、two_actions/high_speed=2、既定1)。
+    const traits = enemy.def.traits ?? [];
+    const actionCount = traits.includes('three_actions')
+      ? 3
+      : traits.includes('two_actions') || traits.includes('high_speed')
+        ? 2
+        : 1;
+    this.executeEnemyAction(enemy, actionCount, 0);
+  }
+
+  // 敵1体の1アクションを実行し、残り回数があれば連続して行動する。
+  // actionIndexは0起点、actionCountが総行動回数。
+  private executeEnemyAction(enemy: EnemyInstance, actionCount: number, actionIndex: number): void {
+    // 全滅/撃破済みなら即座に次の敵へ。
+    if (enemy.dead || actionIndex >= actionCount) {
+      this.time.delayedCall(250, () => this.promptNextEnemyAction());
       return;
     }
+    if (this.party.every((m) => m.hp <= 0)) {
+      this.onDefeat();
+      return;
+    }
+
+    const next = () => this.executeEnemyAction(enemy, actionCount, actionIndex + 1);
+    const traits = enemy.def.traits ?? [];
     const alive = this.party.filter((m) => m.hp > 0);
     const target = alive[Math.floor(Math.random() * alive.length)];
     const atkMod = enemy.tmpAtk > 0 ? 1.5 : enemy.tmpAtk < 0 ? 0.5 : 1;
 
-    // status_attack特性を持つモンスターは、通常攻撃の代わりに一定確率で
-    // 状態異常を伴う攻撃を行う(旧版のboss_desert_mummy「呪いの包帯」
-    // index.html 17207行付近の実データ: 40%で毒を伴う攻撃)。
+    // パニック/幻惑(tmpBlind)状態だと5割の確率で攻撃が外れる。
+    if (enemy.tmpBlind > 0 && Math.random() < 0.5) {
+      this.log(`${enemy.displayName}の こうげき！\nしかし まぼろしに つつまれて こうげきが あたらない！`);
+      this.time.delayedCall(700, next);
+      return;
+    }
+
+    // ── 特殊行動の抽選 ──
+    // ultimate_attack(最終ボス): 25%で全体即死級の大技。
+    if (traits.includes('ultimate_attack') && Math.random() < 0.25) {
+      this.enemyUltimateAttack(enemy, next);
+      return;
+    }
+    // breath(ブレス): 30%で全体攻撃。
+    if (traits.includes('breath') && Math.random() < 0.3) {
+      this.enemyBreathAttack(enemy, next);
+      return;
+    }
+    // magic_attack(攻撃呪文): 35%で単体に魔法ダメージ(防御無視気味)。
+    if (traits.includes('magic_attack') && Math.random() < 0.35) {
+      this.enemyMagicAttack(enemy, target, next);
+      return;
+    }
+    // dark_attack(暗黒攻撃): 30%で単体大ダメージ+封印付与。
+    if (traits.includes('dark_attack') && Math.random() < 0.3) {
+      this.enemyDarkAttack(enemy, target, next);
+      return;
+    }
+    // status_attack(状態異常攻撃): 40%で毒付与。
     const statusChance = 0.4 * statusResistMultiplier(target.equipment);
-    if (enemy.def.traits?.includes('status_attack') && !target.isPoisoned && Math.random() < statusChance) {
+    if (traits.includes('status_attack') && !target.isPoisoned && Math.random() < statusChance) {
       const result = calculateMonsterAttack(enemy.def, target, atkMod);
       target.hp = Math.max(0, target.hp - result.value);
       target.isPoisoned = true;
       this.log(`${enemy.displayName}の 呪いの こうげき！\n${target.name}に ${result.value}の ダメージ！\n毒に おかされた！`);
       this.playEnemyAttackEffect();
       this.updatePartyStatus();
-      this.time.delayedCall(900, () => this.promptNextEnemyAction());
+      this.time.delayedCall(900, next);
       return;
     }
-    const result = calculateMonsterAttack(enemy.def, target, atkMod);
 
+    // ── 通常攻撃 ──
+    const result = calculateMonsterAttack(enemy.def, target, atkMod);
     if (result.evaded) {
       this.log(`${enemy.displayName}の こうげき！\n${target.name}は ひらりと かわした！`);
     } else {
@@ -982,8 +1104,77 @@ export class BattleScene extends Phaser.Scene {
       }
     }
     this.updatePartyStatus();
+    this.time.delayedCall(900, next);
+  }
 
-    this.time.delayedCall(900, () => this.promptNextEnemyAction());
+  // 攻撃呪文(magic_attack): 守備力を半分しか考慮しない魔法ダメージ。
+  private enemyMagicAttack(enemy: EnemyInstance, target: PartyMember, next: () => void): void {
+    const base = Math.floor(enemy.def.atk * 0.9);
+    const defMult = getIncomingDamageMult(target.equipment, null, true);
+    const dmg = Math.max(1, Math.floor((base - effectiveDef(target) / 6) * defMult) + Math.floor(Math.random() * 6));
+    target.hp = Math.max(0, target.hp - dmg);
+    AudioManager.playSe(this, 'magic_cast');
+    this.cameras.main.flash(180, 120, 40, 200);
+    this.log(`${enemy.displayName}は じゅもんを となえた！\n${target.name}に ${dmg}の ダメージ！`);
+    this.updatePartyStatus();
+    this.time.delayedCall(900, next);
+  }
+
+  // ブレス攻撃(breath): 全員に属性ダメージ。
+  private enemyBreathAttack(enemy: EnemyInstance, next: () => void): void {
+    const element = (enemy.def.traits ?? []).includes('ice_element') ? 'ice' : (enemy.def.traits ?? []).includes('fire_element') ? 'fire' : null;
+    const base = Math.floor(enemy.def.atk * 0.7);
+    AudioManager.playSe(this, 'magic_cast');
+    this.cameras.main.shake(400, 0.008);
+    this.cameras.main.flash(220, element === 'ice' ? 120 : 220, element === 'ice' ? 180 : 60, element === 'ice' ? 255 : 30);
+    const lines = [`${enemy.displayName}は すさまじい ブレスを はいた！`];
+    this.party.filter((m) => m.hp > 0).forEach((m) => {
+      const defMult = getIncomingDamageMult(m.equipment, element, true);
+      const dmg = Math.max(1, Math.floor((base - effectiveDef(m) / 8) * defMult) + Math.floor(Math.random() * 5));
+      m.hp = Math.max(0, m.hp - dmg);
+      lines.push(`${m.name}に ${dmg}の ダメージ！`);
+    });
+    this.log(lines.join('\n'));
+    this.updatePartyStatus();
+    this.time.delayedCall(1100, next);
+  }
+
+  // 暗黒攻撃(dark_attack): 単体に大ダメージ+確率で封印。
+  private enemyDarkAttack(enemy: EnemyInstance, target: PartyMember, next: () => void): void {
+    const base = Math.floor(enemy.def.atk * 1.1);
+    const defMult = getIncomingDamageMult(target.equipment, 'dark', true);
+    const dmg = Math.max(1, Math.floor((base / 2 - effectiveDef(target) / 6) * defMult) + Math.floor(Math.random() * 8));
+    target.hp = Math.max(0, target.hp - dmg);
+    AudioManager.playSe(this, 'magic_cast');
+    this.cameras.main.flash(200, 60, 0, 90);
+    let msg = `${enemy.displayName}の 暗黒の いちげき！\n${target.name}に ${dmg}の ダメージ！`;
+    // 30%で封印(呪文を一定ターン使えなくする)。耐性装備で軽減。
+    if (target.hp > 0 && Math.random() < 0.3 * statusResistMultiplier(target.equipment)) {
+      target.tmpSilence = (target.tmpSilence ?? 0) + 3;
+      msg += `\n${target.name}は じゅもんを ふうじられた！`;
+    }
+    this.log(msg);
+    this.playEnemyAttackEffect();
+    this.updatePartyStatus();
+    this.time.delayedCall(1000, next);
+  }
+
+  // 究極攻撃(ultimate_attack): 全員に高ダメージ(最終ボス専用の大技)。
+  private enemyUltimateAttack(enemy: EnemyInstance, next: () => void): void {
+    const base = Math.floor(enemy.def.atk * 1.2);
+    AudioManager.playSe(this, 'magic_cast');
+    this.cameras.main.shake(600, 0.012);
+    this.cameras.main.flash(300, 255, 255, 255);
+    const lines = [`${enemy.displayName}は 全ての 力を 解き放った！！`];
+    this.party.filter((m) => m.hp > 0).forEach((m) => {
+      const defMult = getIncomingDamageMult(m.equipment, null, true);
+      const dmg = Math.max(1, Math.floor((base - effectiveDef(m) / 10) * defMult) + Math.floor(Math.random() * 10));
+      m.hp = Math.max(0, m.hp - dmg);
+      lines.push(`${m.name}に ${dmg}の ダメージ！`);
+    });
+    this.log(lines.join('\n'));
+    this.updatePartyStatus();
+    this.time.delayedCall(1300, next);
   }
 
   // ── 表示更新 ──────────────────────────────────────────────────
@@ -1039,6 +1230,9 @@ export class BattleScene extends Phaser.Scene {
   private onVictory(): void {
     this.clearMenu();
     const state = GameState.instance;
+    // 装備による経験値/ゴールド増加(exp_up/gold_up)を反映する。
+    this.totalExp = Math.floor(this.totalExp * partyRewardMult(this.party, 'exp_up'));
+    this.totalGold = Math.floor(this.totalGold * partyRewardMult(this.party, 'gold_up'));
     state.gold += this.totalGold;
     state.exp += this.totalExp;
 

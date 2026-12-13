@@ -14,7 +14,7 @@ import { ITEMS } from '../data/items';
 import { encodeSave, formatPassword, saveAdventureBook } from '../save/password';
 import { isChestNpc, resolveChestReward } from '../data/chests';
 import { SPELLS } from '../data/spells';
-import { effectiveAtk, effectiveDef } from '../battle/stats';
+import { effectiveAtk, effectiveDef, walkRegen } from '../battle/stats';
 import { reqExpForLevel } from '../data/growth';
 import {
   checkMemoryFlash,
@@ -979,10 +979,22 @@ export class FieldScene extends Phaser.Scene {
           this.scene.start('Field', { mapId: exit.toMap, x: exit.toX, y: exit.toY });
           return;
         }
+        this.applyWalkRegen();
         this.checkEncounter();
         this.tickNpcWander();
       },
     });
+  }
+
+  // 装備による歩行時MP/HP回復(しあわせのぼうし等 walk_mp_regen、hp_regen_walk)。
+  private applyWalkRegen(): void {
+    const state = GameState.instance;
+    for (const m of state.party) {
+      if (m.hp <= 0) continue;
+      const { mp, hp } = walkRegen(m);
+      if (mp > 0) m.mp = Math.min(m.maxMp, m.mp + mp);
+      if (hp > 0) m.hp = Math.min(m.maxHp, m.hp + hp);
+    }
   }
 
   private checkEncounter(): void {
