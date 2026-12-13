@@ -207,6 +207,42 @@ export function checkSQ10Unlock(): void {
   if (doneCount >= 6) state.startSQ('sq_10');
 }
 
+// sq_10「境界を越えた旅人」の目撃情報カウント。
+// 各地で旅人の噂を知る3人のNPCと会話すると目撃情報が集まり、3つ揃うと
+// 異世界の旅人と戦えるようになる(旧版では目撃談カウントが未実装だったため
+// 2026-12-14に新規実装)。
+// 噂を語るNPC → その人物の目撃フラグ名。
+const SQ10_WITNESS_NPCS: Record<string, string> = {
+  npc_nord_merchant: 'sq10_witness_nord',     // ノルドの旅商人(エニシアの謎を語る)
+  npc_frost_shaman: 'sq10_witness_frost',     // 氷の巫女(王の嘘が暴かれる予言)
+  npc_story_hermit: 'sq10_witness_hermit',    // 野の賢者(ラムダスの消息)
+};
+
+export function isSQ10WitnessNpc(id: string): boolean {
+  return id in SQ10_WITNESS_NPCS;
+}
+
+// 目撃NPCと会話したときに呼ぶ。初めて会話したNPCなら目撃情報を1つ加算し、
+// 進行段階に応じた台帳メッセージを返す(既に会話済み/sq_10未開始なら空配列)。
+export function recordSQ10Witness(id: string): string[] {
+  const state = GameState.instance;
+  const flagName = SQ10_WITNESS_NPCS[id];
+  if (!flagName) return [];
+  // sq_10が未開始、または既にボス戦解禁済み(3)なら何もしない。
+  if (state.getSQ('sq_10') < 1 || state.getSQ('sq_10') >= 3 || state.isSQDone('sq_10')) return [];
+  if (state.flags[flagName]) return []; // このNPCとは会話済み
+  state.flags[flagName] = true;
+  const count = Object.values(SQ10_WITNESS_NPCS).filter((f) => state.flags[f]).length;
+  if (count >= 3) {
+    state.setSQ('sq_10', 3);
+    return [
+      '（旅人の 目撃情報を 全て 集めた（3/3）\nこれで 異世界の 旅人が 現れる 場所が 分かった！\nふしぎな台帳に 記録された）',
+    ];
+  }
+  if (count === 2) state.setSQ('sq_10', 2);
+  return [`（旅人の 目撃情報を 集めた（${count}/3）\nまだ 手がかりが 足りない……\nふしぎな台帳に 記録された）`];
+}
+
 function giveItem(itemId: string | null | undefined, memberIdx?: number): string | null {
   if (!itemId) return null;
   const party = GameState.instance.party;
@@ -350,6 +386,13 @@ export function handleBossVictorySQ(monsterId: string): string[] {
 // テキスト(steps/doneText)をそのまま使って進行を示す。
 export function handleStoryNpcTalk(npcId: string): string[] | null {
   const state = GameState.instance;
+
+  // sq_10「境界を越えた旅人」の目撃情報NPC。噂を語るNPCと会話すると
+  // 目撃情報が加算される(通常の会話台詞は別途表示済み、ここでは台帳記録のみ返す)。
+  if (isSQ10WitnessNpc(npcId)) {
+    const witness = recordSQ10Witness(npcId);
+    if (witness.length > 0) return witness;
+  }
 
   switch (npcId) {
     case 'npc_sky_guard':
@@ -688,8 +731,10 @@ export function isDynamicStoryNpc(id: string): boolean {
 }
 
 export function narrateDynamicStoryNpc(id: string): string[] {
+  // sq_10の目撃情報NPC(野の賢者ガンダ)。通常の台詞に続けて目撃記録を付加する。
+  const witness = isSQ10WitnessNpc(id) ? recordSQ10Witness(id) : [];
   if (id === 'npc_dragon_spirit') return narrateDragonSpirit();
-  if (id === 'npc_story_hermit') return narrateStoryHermit();
+  if (id === 'npc_story_hermit') return [...narrateStoryHermit(), ...witness];
   if (id === 'npc_story_advisor') return narrateStoryAdvisor();
   if (id === 'npc_dharma_monk_l' || id === 'npc_dharma_monk_r') return narrateDharmaMonk(id);
   if (id === 'npc_sub_smith') return narrateSubSmith();
@@ -1230,10 +1275,16 @@ export function narrateSecretTraveler(): SecretTravelerResult {
       ],
     };
   }
-  if (state.getSQ('sq_10') === 3) {
-    // 「旅人の 目撃情報を 全て 集めた（3/3）」の台帳記録は
-    // checkSQ10Unlock()到達後の実際の目撃談カウントが未実装のため、
-    // ここでは実データのメッセージのみ表示する(進行度自体は変えない)。
+  // 目撃情報を3つ集める(sq_10===3)まではボス戦に入れない。
+  // 各地の噂NPC(recordSQ10Witness)との会話で段階が進む。
+  if (state.getSQ('sq_10') < 3) {
+    const collected = Object.keys(SQ10_WITNESS_NPCS).filter((_, i) => state.flags[Object.values(SQ10_WITNESS_NPCS)[i]]).length;
+    return {
+      canFight: false,
+      messages: [
+        `（この 場所には 何かの 気配が 残っている……\nだが まだ 姿を 現さない。\n各地で 旅人の 目撃情報を 集める 必要が ありそうだ。\n目撃情報: ${collected}/3）`,
+      ],
+    };
   }
   return {
     canFight: true,
