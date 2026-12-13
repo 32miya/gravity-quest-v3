@@ -607,6 +607,7 @@ export class FieldScene extends Phaser.Scene {
     obj_deco_iron_fence: 'deco_fence_iron',
     obj_fountain: 'deco_fountain_large',
     obj_fountain_large: 'deco_fountain_large',
+    obj_statue: 'deco_statue_bust',
     obj_deco_cave_skeleton: 'deco_cave_skeleton',
     obj_deco_ore_cart: 'deco_ore_cart',
     obj_deco_ore_cart_gem: 'deco_ore_cart_gem',
@@ -645,18 +646,12 @@ export class FieldScene extends Phaser.Scene {
     const realKey = FieldScene.DECO_REAL_IMAGE[id];
     if (realKey) return { key: realKey };
     if (this.textures.exists(npc.id)) return { key: npc.id }; // npc_elder/npc_guard等、id自体がキーと一致
-    // obj_deco_ / obj_chest / obj_bookshelf 以外の obj_* は家具・備品・マーカー類。
-    // obj_seed_*/obj_tome_*/obj_parents_relic は採取可能なアイテムのため宝箱表示、
-    // それ以外(obj_bed/obj_counter/obj_herb_pot/obj_fill系/噴水/石像等)は非表示。
-    if (
-      id.startsWith('obj_') &&
-      !id.startsWith('obj_deco_') &&
-      !id.startsWith('obj_chest') &&
-      !id.startsWith('obj_bookshelf')
-    ) {
-      if (id.startsWith('obj_seed_') || id.startsWith('obj_tome_') || id === 'obj_parents_relic') {
-        return { key: 'deco_treasure_chest' };
-      }
+    // 採取可能アイテム(種/断章)は宝箱グラフィックで表示。
+    if (id.startsWith('obj_seed_') || id.startsWith('obj_tome_')) {
+      return { key: 'deco_treasure_chest' };
+    }
+    // 大型装飾の当たり判定確保専用マーカー(旧版でも何も描画しない)。
+    if (id === 'obj_fill' || id === 'obj_statue_foot' || id === 'obj_flower_fill' || id === 'obj_fountain_fill' || id === 'obj_eden_entrance') {
       return { key: 'invisible' };
     }
     // 宝箱: 実素材(deco_treasure_chest、旧版のexternalImages['chestGQ']相当)が
