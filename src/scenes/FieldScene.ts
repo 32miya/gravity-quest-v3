@@ -702,7 +702,8 @@ export class FieldScene extends Phaser.Scene {
     // 「shop」を含むという理由だけで下のnpcMerchant(行商人)判定に落ちない
     // よう、item_shopより先に判定する。
     // npc_shop_weapon/npc_shop_armor のように語順が逆になっているIDも武器屋グラフィックを使う。
-    if (id.includes('weapon_shop') || id.includes('shop_weapon') || id.includes('shop_armor') || id.includes('armor_shop') || id.includes('bazaar') || id.includes('market') || id === 'npc_strong_weapon_shop') {
+    // bazaar/market 系NPCは露天商・行商人なので merchant にフォールスルーさせる。
+    if (id.includes('weapon_shop') || id.includes('shop_weapon') || id.includes('shop_armor') || id.includes('armor_shop') || id === 'npc_strong_weapon_shop') {
       return { key: 'npc_weapon_shop', scale: 64 / 48, person: true };
     }
     // 道具屋の店主(旧版のexternalImages['itemShop']、方向別素材を持たない
@@ -710,8 +711,8 @@ export class FieldScene extends Phaser.Scene {
     if (id.includes('item_shop') || id.includes('shop') || id === 'npc_border_shop') {
       return { key: 'npc_item_shop', person: true };
     }
-    // smith(鍛冶師)も商人系グラフィックで表示。
-    if (id.includes('merchant') || id.includes('smith')) return { type: 'merchant' };
+    // smith/bazaar/market/stall/trader も商人系グラフィックで表示。
+    if (id.includes('merchant') || id.includes('smith') || id.includes('bazaar') || id.includes('market') || id.includes('stall') || id.includes('trader') || id.includes('peddler')) return { type: 'merchant' };
     if (id.includes('inn')) return { key: 'npc_innkeeper2', person: true };
     if (id.includes('child')) return { type: 'child' };
     if (id.includes('woman') || id.includes('girl')) return { type: 'woman' };
