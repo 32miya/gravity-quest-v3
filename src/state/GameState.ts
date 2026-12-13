@@ -1,6 +1,27 @@
 import { createStartingParty } from '../data/party';
 import type { PartyMember, GameFlags } from '../data/types';
 
+// セーブデータのスナップショット。GameStateの全進行状態を1オブジェクトに
+// まとめた形。v2で defeatedNpcKeys/posDir/lastFieldPos/toheroSteps/
+// encounterUpSteps を追加(v1は旧形式として後方互換で読み込む)。
+export interface GameSnapshot {
+  v: 1 | 2;
+  party: PartyMember[];
+  gold: number;
+  exp: number;
+  flags: GameFlags;
+  currentMapId: string;
+  posX: number;
+  posY: number;
+  posDir?: number;
+  rulaDestinations?: Record<string, { x: number; y: number; name: string }>;
+  lastFieldPos?: { mapId: string; x: number; y: number } | null;
+  lastSavePos?: { mapId: string; x: number; y: number } | null;
+  toheroSteps?: number;
+  encounterUpSteps?: number;
+  defeatedNpcKeys?: string[];
+}
+
 // 旧版の巨大なグローバル変数群(partyData/state/currentMap等、index.html内で
 // 56個以上トップレベルで宣言されていた)を1つのクラスにまとめ、
 // どこからでも書き換えられる「暗黙のグローバル」ではなく、
@@ -71,6 +92,51 @@ export class GameState {
 
   isNpcDefeated(key: string): boolean {
     return this.defeatedNpcKeys.has(key);
+  }
+
+  // ── セーブ/ロード用のスナップショット ──────────────────────────
+  // 旧版のpackSaveData相当。GameStateの全進行状態を1オブジェクトにまとめる。
+  // private の defeatedNpcKeys もここで配列化して含めることで、撃破済みボスや
+  // 開封済み宝箱の状態がセーブ/ロードで正しく復元される。
+  serialize(): GameSnapshot {
+    return {
+      v: 2,
+      party: this.party,
+      gold: this.gold,
+      exp: this.exp,
+      flags: this.flags,
+      currentMapId: this.currentMapId,
+      posX: this.posX,
+      posY: this.posY,
+      posDir: this.posDir,
+      rulaDestinations: this.rulaDestinations,
+      lastFieldPos: this.lastFieldPos,
+      lastSavePos: this.lastSavePos,
+      toheroSteps: this.toheroSteps,
+      encounterUpSteps: this.encounterUpSteps,
+      defeatedNpcKeys: [...this.defeatedNpcKeys],
+    };
+  }
+
+  // スナップショットから全状態を復元する。v1(旧形式、defeatedNpcKeys等なし)も
+  // 受け付け、欠けているフィールドは現在値/既定値のままにする。
+  deserialize(s: GameSnapshot): boolean {
+    if (!Array.isArray(s.party) || s.party.length === 0) return false;
+    this.party = s.party;
+    this.gold = s.gold ?? 0;
+    this.exp = s.exp ?? 0;
+    this.flags = s.flags ?? {};
+    this.currentMapId = s.currentMapId || 'map_town_01';
+    this.posX = s.posX ?? 10;
+    this.posY = s.posY ?? 18;
+    this.posDir = s.posDir ?? 2;
+    this.rulaDestinations = s.rulaDestinations ?? this.rulaDestinations;
+    this.lastFieldPos = s.lastFieldPos ?? null;
+    this.lastSavePos = s.lastSavePos ?? null;
+    this.toheroSteps = s.toheroSteps ?? 0;
+    this.encounterUpSteps = s.encounterUpSteps ?? 0;
+    this.defeatedNpcKeys = new Set(s.defeatedNpcKeys ?? []);
+    return true;
   }
 
   // 旧版のgetSQ/setSQ/isSQDone/advanceSQ/startSQをそのまま移植したもの。

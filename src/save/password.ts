@@ -1,5 +1,5 @@
 import { GameState } from '../state/GameState';
-import type { GameFlags, PartyMember } from '../data/types';
+import type { GameSnapshot } from '../state/GameState';
 
 // 旧版のpackSaveData()/unpackSaveData()は、64種のかなテーブル・職業テーブル・
 // マップIDテーブル等を使った完全なビットパッキング(DQ2方式・119文字)だったが、
@@ -7,18 +7,10 @@ import type { GameFlags, PartyMember } from '../data/types';
 // 意味が無い。ここでは同じ「ふっかつのじゅもん」という体験(進行状況を短い
 // テキストへ変換し、コピーして後で貼り戻せる)をv3のデータ構造にそのまま
 // JSON+Base64で実装している。
-interface SaveSnapshot {
-  v: 1;
-  party: PartyMember[];
-  gold: number;
-  exp: number;
-  flags: GameFlags;
-  currentMapId: string;
-  posX: number;
-  posY: number;
-  rulaDestinations?: Record<string, { x: number; y: number; name: string }>;
-  lastSavePos?: { mapId: string; x: number; y: number } | null;
-}
+//
+// セーブ対象は GameState.serialize() に一元化されており、撃破済みNPC・
+// プレイヤーの向き・直前フィールド位置・エンカウント抑制/増加の残り歩数まで
+// 全て含まれる(2026-12-14、セーブデータ不完全の指摘に対応)。
 
 function toBase64Url(json: string): string {
   const b64 = btoa(unescape(encodeURIComponent(json)));
@@ -32,20 +24,7 @@ function fromBase64Url(code: string): string {
 }
 
 export function encodeSave(): string {
-  const state = GameState.instance;
-  const snapshot: SaveSnapshot = {
-    v: 1,
-    party: state.party,
-    gold: state.gold,
-    exp: state.exp,
-    flags: state.flags,
-    currentMapId: state.currentMapId,
-    posX: state.posX,
-    posY: state.posY,
-    rulaDestinations: state.rulaDestinations,
-    lastSavePos: state.lastSavePos,
-  };
-  return toBase64Url(JSON.stringify(snapshot));
+  return toBase64Url(JSON.stringify(GameState.instance.serialize()));
 }
 
 // 5文字ごとに区切って表示する(旧版の「5文字区切り」の見た目を踏襲)。
@@ -53,20 +32,11 @@ export function formatPassword(code: string): string {
   return code.replace(/(.{5})/g, '$1 ').trim();
 }
 
+// ロード時のデータ検証: JSONとしてパースでき、必須のパーティ配列を持つことを確認。
 function applySnapshotJson(json: string): boolean {
-  const snapshot = JSON.parse(json) as SaveSnapshot;
-  if (snapshot.v !== 1 || !Array.isArray(snapshot.party) || snapshot.party.length === 0) return false;
-  const state = GameState.instance;
-  state.party = snapshot.party;
-  state.gold = snapshot.gold;
-  state.exp = snapshot.exp;
-  state.flags = snapshot.flags ?? {};
-  state.currentMapId = snapshot.currentMapId || 'map_town_01';
-  state.posX = snapshot.posX ?? 10;
-  state.posY = snapshot.posY ?? 18;
-  state.rulaDestinations = snapshot.rulaDestinations ?? state.rulaDestinations;
-  state.lastSavePos = snapshot.lastSavePos ?? state.lastSavePos;
-  return true;
+  const snapshot = JSON.parse(json) as GameSnapshot;
+  if (!snapshot || (snapshot.v !== 1 && snapshot.v !== 2)) return false;
+  return GameState.instance.deserialize(snapshot);
 }
 
 export function tryApplyPassword(code: string): boolean {
@@ -85,26 +55,9 @@ export function tryApplyPassword(code: string): boolean {
 // そのまま(パスワード用のBase64化はせず)保存する。
 const LOCAL_SAVE_KEY = 'gq_v4_adventure_book';
 
-function buildSnapshotJson(): string {
-  const state = GameState.instance;
-  const snapshot: SaveSnapshot = {
-    v: 1,
-    party: state.party,
-    gold: state.gold,
-    exp: state.exp,
-    flags: state.flags,
-    currentMapId: state.currentMapId,
-    posX: state.posX,
-    posY: state.posY,
-    rulaDestinations: state.rulaDestinations,
-    lastSavePos: state.lastSavePos,
-  };
-  return JSON.stringify(snapshot);
-}
-
 export function saveAdventureBook(): void {
   try {
-    localStorage.setItem(LOCAL_SAVE_KEY, buildSnapshotJson());
+    localStorage.setItem(LOCAL_SAVE_KEY, JSON.stringify(GameState.instance.serialize()));
   } catch {
     /* プライベートブラウジング等でlocalStorageが使えない環境では無視 */
   }
