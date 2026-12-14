@@ -44,13 +44,21 @@ export function partyRewardMult(party: PartyMember[], effect: 'exp_up' | 'gold_u
   return 1 + bonus;
 }
 
-// 素早さ実効値。装備の speed_up / all_stats_up を反映。
+// 素早さ実効値。装備の素早さ上昇効果を全スロットで集計する。
+// 2倍系(speed_up/speed_double/agi_double)と加算系(agi_up/spd_up_small/
+// all_stats_up)の別名が複数あるため、全てを拾う(星降る腕輪x01/x10・
+// 疾風のリングx05等が効かなかった不具合の修正)。
 export function effectiveSpd(member: PartyMember): number {
   let spd = member.spd ?? 10;
-  const accessory = member.equipment.accessory ? ITEMS[member.equipment.accessory] : null;
-  if (accessory?.effect === 'speed_up') spd = Math.floor(spd * 2);
-  if (accessory?.effect === 'all_stats_up') spd += 20;
-  return Math.max(1, spd);
+  let doubled = false;
+  for (const id of equippedIds(member.equipment)) {
+    const effect = ITEMS[id]?.effect;
+    if (effect === 'speed_up' || effect === 'speed_double' || effect === 'agi_double') doubled = true;
+    else if (effect === 'agi_up') spd += 15;
+    else if (effect === 'spd_up_small') spd += 8;
+    else if (effect === 'all_stats_up') spd += 20;
+  }
+  return Math.max(1, doubled ? spd * 2 : spd);
 }
 
 // 呪文威力倍率。spell_power_up(+25%/個)と spell_power_double(×2)を全スロットで集計。

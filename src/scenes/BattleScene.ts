@@ -5,7 +5,7 @@ import { BOSSES, BOSS_DEFEAT_FLAG, resolveDynamicBoss } from '../data/bosses';
 import { SUBQUEST_MONSTERS } from '../data/subquests';
 import { ITEMS } from '../data/items';
 import { SPELLS } from '../data/spells';
-import { mostInjuredAlly, deadAlly, spellPowerMult, mpRegenPerRound, effectiveSpellCost, partyRewardMult, effectiveDef } from '../battle/stats';
+import { mostInjuredAlly, deadAlly, spellPowerMult, mpRegenPerRound, effectiveSpellCost, partyRewardMult, effectiveDef, effectiveSpd } from '../battle/stats';
 import { applyLevelUps } from '../battle/leveling';
 import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, getPhysicalReflectPct, statusResistMultiplier, getIncomingDamageMult } from '../battle/combat';
 import { handleBossVictorySQ } from '../data/substories';
@@ -344,7 +344,10 @@ export class BattleScene extends Phaser.Scene {
       if (regen > 0) m.mp = Math.min(m.maxMp, m.mp + regen);
     });
     const hadStatusEvent = this.decrementBuffTurns();
-    this.turnOrder = this.party.filter((m) => m.hp > 0);
+    // 素早さ(effectiveSpd)の高い順に行動する。これで speed_up(星降る腕輪)/
+    // spd_plus(すばやさのたね)/all_stats_up が行動順に反映される
+    // (以前は effectiveSpd が全く使われずパーティ定義順のままだった)。
+    this.turnOrder = this.party.filter((m) => m.hp > 0).sort((a, b) => effectiveSpd(b) - effectiveSpd(a));
     this.turnIndex = 0;
     // 毒ダメージ等のメッセージが出た場合、すぐに「どうする？」で上書きされて
     // 一瞬も見えなくなってしまうため、少し間を置いてから次の行動選択へ進む。
@@ -778,10 +781,29 @@ export class BattleScene extends Phaser.Scene {
         target.isPoisoned = false;
         target.tmpSleep = 0;
         this.log(`${actor.name}は ${spell.name}を となえた！\n${target.name}の どくや マヒが とけた！`);
+      } else if (spell.target === 'allies') {
+        // 全体回復(ベホマラ等)。以前は mostInjuredAlly で1人しか回復しない
+        // バグがあった。終盤に最大HPが数千になると固定100では不足するため、
+        // 装備の呪文威力倍率も乗せた上で「固定値 または 最大HPの35% の大きい方」
+        // を全生存メンバーに適用する。
+        const powerMult = spellPowerMult(actor.equipment);
+        const alive = this.party.filter((m) => m.hp > 0);
+        const lines = [`${actor.name}は ${spell.name}を となえた！`];
+        for (const m of alive) {
+          const amount = Math.floor(Math.max(spell.value, m.maxHp * 0.35) * powerMult);
+          const healed = Math.min(m.maxHp - m.hp, amount);
+          m.hp += healed;
+          lines.push(`${m.name}の HPが ${healed} かいふくした！`);
+        }
+        this.log(lines.join('\n'));
       } else {
+        // 単体回復(ホイム/ベホイム/ベホマ)。威力倍率を反映し、終盤でも腐らないよう
+        // 固定値と最大HP割合の大きい方を使う。ベホマ(完全回復)は最大HPまで回復する。
         const target = mostInjuredAlly(this.party);
         if (target) {
-          const healed = Math.min(target.maxHp - target.hp, spell.value);
+          const powerMult = spellPowerMult(actor.equipment);
+          const amount = spell.id === 'behoma' ? target.maxHp : Math.floor(Math.max(spell.value, target.maxHp * 0.4) * powerMult);
+          const healed = Math.min(target.maxHp - target.hp, amount);
           target.hp += healed;
           this.log(`${actor.name}は ${spell.name}を となえた！\n${target.name}の HPが ${healed} かいふくした！`);
         } else {
@@ -972,7 +994,12 @@ export class BattleScene extends Phaser.Scene {
   private monsterTurn(): void {
     this.clearMenu();
     this.busy = true;
-    this.enemyTurnOrder = this.aliveEnemies();
+    // high_speed を持つ敵を先に行動させる(素早い敵の脅威を表現)。
+    this.enemyTurnOrder = this.aliveEnemies().sort((a, b) => {
+      const sa = (a.def.traits ?? []).includes('high_speed') ? 1 : 0;
+      const sb = (b.def.traits ?? []).includes('high_speed') ? 1 : 0;
+      return sb - sa;
+    });
     this.enemyTurnIndex = 0;
     this.promptNextEnemyAction();
   }
