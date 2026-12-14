@@ -9,6 +9,7 @@ import { mostInjuredAlly, deadAlly, spellPowerMult, mpRegenPerRound, effectiveSp
 import { applyLevelUps } from '../battle/leveling';
 import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, getPhysicalReflectPct, statusResistMultiplier, getIncomingDamageMult, getSpellReflectChance, hasCursedImmobilize } from '../battle/combat';
 import { handleBossVictorySQ } from '../data/substories';
+import { goldRewardMultiplier } from '../data/economy';
 import { decideAutoAction, STRATEGY_NAMES, STRATEGY_ORDER } from '../battle/autoBattle';
 import type { AutoStrategy } from '../battle/autoBattle';
 import { AudioManager, spellCastSeKey } from '../audio/AudioManager';
@@ -1286,6 +1287,16 @@ export class BattleScene extends Phaser.Scene {
   private onVictory(): void {
     this.clearMenu();
     const state = GameState.instance;
+    // 通常エンカウント(ボス以外)には進行段階に応じたゴールド倍率を掛け、
+    // 装備更新ペースに収入を追従させる(economy.ts参照)。ボス戦は報酬が
+    // 固定設計のため倍率を掛けない(全敵がboss/final_bossを持たない時のみ適用)。
+    const isBossBattle = this.enemies.some((e) => {
+      const t = e.def.traits ?? [];
+      return t.includes('boss') || t.includes('final_boss');
+    });
+    if (!isBossBattle) {
+      this.totalGold = Math.floor(this.totalGold * goldRewardMultiplier(state.flags));
+    }
     // 装備による経験値/ゴールド増加(exp_up/gold_up)を反映する。
     this.totalExp = Math.floor(this.totalExp * partyRewardMult(this.party, 'exp_up'));
     this.totalGold = Math.floor(this.totalGold * partyRewardMult(this.party, 'gold_up'));
