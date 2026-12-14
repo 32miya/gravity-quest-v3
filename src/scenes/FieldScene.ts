@@ -1138,26 +1138,39 @@ export class FieldScene extends Phaser.Scene {
   // ── 宝箱 ──────────────────────────────────────────────────────
   // 旧版のcheckAction()内、宝箱(obj_chest_*)を開けた際の処理を移植したもの。
   // 所持品に空きのあるメンバーへ渡し、空きがなければ開封済みにせず後で
-  // 再挑戦できるようにする(旧版はマジックBOXへの退避もあるが、v3では未実装のため
-  // 簡略化)。
+  // 再挑戦できるようにする。
+  // 重要: ランダム抽選の宝箱は最初に開けた時点で報酬を確定し、GameStateに記録する
+  // (resolvePendingChestReward)。所持品が満杯で持ち帰れなくても、再訪時に
+  // 報酬を再抽選せず同じものを受け取れる(2026-12-14、再抽選防止の指摘に対応)。
+  // 報酬を受け取れたらその記録を破棄し、開封済み(markNpcDefeated)にする。
   private openChest(npc: TownNpc): void {
     const key = this.npcKey(npc);
     const state = GameState.instance;
-    const reward = resolveChestReward(npc.id);
+    // 既に確定済みなら同じ報酬、未確定なら抽選して確定・記録する。
+    const reward = state.resolvePendingChestReward(key, () => resolveChestReward(npc.id));
     if (reward.gold) {
       state.gold += reward.gold;
       state.markNpcDefeated(key);
+      state.clearPendingChestReward(key);
       this.showPlainMessage([`たからばこを あけた！\n${reward.gold}G を てにいれた！`]);
       return;
     }
     const item = reward.itemId ? ITEMS[reward.itemId] : undefined;
-    if (!item || !reward.itemId) return;
+    if (!item || !reward.itemId) {
+      // 想定外(報酬アイテムが存在しない)の場合は空箱として開封済みにする。
+      state.markNpcDefeated(key);
+      state.clearPendingChestReward(key);
+      return;
+    }
     const holder = state.party.find((m) => m.inventory.length < 8 && m.hp > 0) ?? state.party.find((m) => m.inventory.length < 8);
     if (holder) {
       holder.inventory.push(reward.itemId);
       state.markNpcDefeated(key);
+      state.clearPendingChestReward(key);
       this.showPlainMessage([`たからばこを あけた！\n『${item.name}』を てにいれた！`]);
     } else {
+      // 満杯: 報酬は確定記録として保持したまま、受け取れないメッセージ。
+      // 再訪時は同じ報酬が待っている(再抽選されない)。
       this.showPlainMessage([`たからばこの 中に 『${item.name}』が 見える……\nしかし もちものが いっぱいだ！\nなくなく あきらめた。`]);
     }
   }

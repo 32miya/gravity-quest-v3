@@ -1,11 +1,13 @@
 import { createStartingParty } from '../data/party';
 import type { PartyMember, GameFlags } from '../data/types';
+import type { ChestReward } from '../data/chests';
 
 // セーブデータのスナップショット。GameStateの全進行状態を1オブジェクトに
 // まとめた形。v2で defeatedNpcKeys/posDir/lastFieldPos/toheroSteps/
-// encounterUpSteps を追加(v1は旧形式として後方互換で読み込む)。
+// encounterUpSteps を追加。v3で pendingChestRewards(宝箱の確定済み報酬)を追加。
+// (v1/v2は旧形式として後方互換で読み込む)。
 export interface GameSnapshot {
-  v: 1 | 2;
+  v: 1 | 2 | 3;
   party: PartyMember[];
   gold: number;
   exp: number;
@@ -20,6 +22,9 @@ export interface GameSnapshot {
   toheroSteps?: number;
   encounterUpSteps?: number;
   defeatedNpcKeys?: string[];
+  // 一度開けたが所持品が満杯で受け取れなかった宝箱の、確定済み報酬。
+  // キーは `${mapId}:${tileX},${tileY}`。再訪時に再抽選しないため記録する。
+  pendingChestRewards?: Record<string, ChestReward>;
 }
 
 // 旧版の巨大なグローバル変数群(partyData/state/currentMap等、index.html内で
@@ -56,9 +61,14 @@ export class GameState {
   encounterUpSteps = 0;
 
   // 撃破済みボスNPCの記録。`${mapId}:${tileX},${tileY}`のキーで管理する
-  // (旧版はpartyData.flags['def_'+map+'_'+key]=trueで永続化していたが、
-  // v3はセーブ機能が未実装のため今はこのセッション内メモリのみ)。
+  // (旧版はpartyData.flags['def_'+map+'_'+key]=trueで永続化していた)。
+  // セーブ/ロードにも含まれる(serialize/deserialize)。
   private defeatedNpcKeys = new Set<string>();
+
+  // ランダム抽選の宝箱を開けたが所持品が満杯で受け取れなかった場合、最初に
+  // 確定した報酬をここに記録する。再訪時に再抽選せず同じ報酬を渡すため。
+  // 受け取りに成功したら削除し、撃破済み(開封済み)としてdefeatedNpcKeysへ入る。
+  private pendingChestRewards: Record<string, ChestReward> = {};
 
   static get instance(): GameState {
     if (!this._instance) this._instance = new GameState();
@@ -84,6 +94,7 @@ export class GameState {
     this.lastSavePos = null;
     this.toheroSteps = 0;
     this.encounterUpSteps = 0;
+    this.pendingChestRewards = {};
   }
 
   markNpcDefeated(key: string): void {
@@ -94,13 +105,29 @@ export class GameState {
     return this.defeatedNpcKeys.has(key);
   }
 
+  // ── 宝箱の報酬確定(再抽選防止) ──────────────────────────────────
+  // 宝箱を開けたとき、その宝箱(key)の報酬がまだ確定していなければrollで抽選し、
+  // 確定させて記録する。既に確定済みなら同じ報酬を返す(所持品が満杯で持ち帰れ
+  // なかった宝箱を再訪しても、報酬が変わらないことを保証する)。
+  resolvePendingChestReward(key: string, roll: () => ChestReward): ChestReward {
+    if (!this.pendingChestRewards[key]) {
+      this.pendingChestRewards[key] = roll();
+    }
+    return this.pendingChestRewards[key];
+  }
+
+  // 宝箱の報酬を受け取り終えたら確定記録を破棄する(開封済みはdefeatedNpcKeysで管理)。
+  clearPendingChestReward(key: string): void {
+    delete this.pendingChestRewards[key];
+  }
+
   // ── セーブ/ロード用のスナップショット ──────────────────────────
   // 旧版のpackSaveData相当。GameStateの全進行状態を1オブジェクトにまとめる。
   // private の defeatedNpcKeys もここで配列化して含めることで、撃破済みボスや
   // 開封済み宝箱の状態がセーブ/ロードで正しく復元される。
   serialize(): GameSnapshot {
     return {
-      v: 2,
+      v: 3,
       party: this.party,
       gold: this.gold,
       exp: this.exp,
@@ -115,10 +142,11 @@ export class GameState {
       toheroSteps: this.toheroSteps,
       encounterUpSteps: this.encounterUpSteps,
       defeatedNpcKeys: [...this.defeatedNpcKeys],
+      pendingChestRewards: { ...this.pendingChestRewards },
     };
   }
 
-  // スナップショットから全状態を復元する。v1(旧形式、defeatedNpcKeys等なし)も
+  // スナップショットから全状態を復元する。v1/v2(旧形式、一部フィールドなし)も
   // 受け付け、欠けているフィールドは現在値/既定値のままにする。
   deserialize(s: GameSnapshot): boolean {
     if (!Array.isArray(s.party) || s.party.length === 0) return false;
@@ -136,6 +164,7 @@ export class GameState {
     this.toheroSteps = s.toheroSteps ?? 0;
     this.encounterUpSteps = s.encounterUpSteps ?? 0;
     this.defeatedNpcKeys = new Set(s.defeatedNpcKeys ?? []);
+    this.pendingChestRewards = { ...(s.pendingChestRewards ?? {}) };
     return true;
   }
 

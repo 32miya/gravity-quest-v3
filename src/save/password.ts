@@ -33,9 +33,10 @@ export function formatPassword(code: string): string {
 }
 
 // ロード時のデータ検証: JSONとしてパースでき、必須のパーティ配列を持つことを確認。
+// v1〜v3の既知のバージョンのみ受け付ける(deserializeが欠損フィールドを補完する)。
 function applySnapshotJson(json: string): boolean {
   const snapshot = JSON.parse(json) as GameSnapshot;
-  if (!snapshot || (snapshot.v !== 1 && snapshot.v !== 2)) return false;
+  if (!snapshot || ![1, 2, 3].includes(snapshot.v)) return false;
   return GameState.instance.deserialize(snapshot);
 }
 

@@ -355,8 +355,12 @@ export function handleBossVictorySQ(monsterId: string): string[] {
   } else if (monsterId === 'boss_desert_mummy') {
     state.advanceSQ('sq_13', 2);
   } else if (monsterId === 'boss_dark_general') {
-    state.advanceSQ('sq_07', 4);
-    messages.push(...grantSQReward('sq_07'));
+    // sq_01/sq_02と同様、二重報酬防止のためisSQDoneでガードする
+    // (flag_dark_general_clearedで再戦自体も不可だが防御的に)。
+    if (!state.isSQDone('sq_07')) {
+      state.advanceSQ('sq_07', 4);
+      messages.push(...grantSQReward('sq_07'));
+    }
   } else if (monsterId === 'boss_secret_traveler') {
     // 異世界の旅人撃破(index.html 13161〜13166行付近)。「星砕きの剣」は
     // sq_06の報酬と同名だが、旧版でも別経路で同じアイテムを直接付与している。
