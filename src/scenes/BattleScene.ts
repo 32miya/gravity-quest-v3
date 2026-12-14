@@ -206,7 +206,7 @@ export class BattleScene extends Phaser.Scene {
         .text(x, enemyBaseline - h - 14, enemy.displayName, { fontSize: n > 2 ? '12px' : '14px', color: '#ffffff' })
         .setOrigin(0.5);
       enemy.hpText = this.add
-        .text(x, enemyBaseline + 12, '', { fontSize: '11px', color: '#ffffff' })
+        .text(x, enemyBaseline + 12, '', { fontSize: '13px', color: '#ffffff' })
         .setOrigin(0.5);
     });
 
@@ -225,7 +225,7 @@ export class BattleScene extends Phaser.Scene {
       this.add.rectangle(cx, topH / 2, cardW, topH - 14, 0x000000, 0.55).setStrokeStyle(1, 0xffffff, 0.7);
       this.partyCardTexts.push(
         this.add
-          .text(cx, topH / 2, '', { fontSize: '10px', color: '#ffffff', align: 'center', lineSpacing: 2 })
+          .text(cx, topH / 2, '', { fontSize: '12px', color: '#ffffff', align: 'center', lineSpacing: 2 })
           .setOrigin(0.5)
       );
     });
@@ -241,7 +241,7 @@ export class BattleScene extends Phaser.Scene {
       .rectangle(margin + msgW / 2, this.messageAreaBottom - (bottomH - 16) / 2, msgW, bottomH - 16, 0x000000, 0.72)
       .setStrokeStyle(1, 0xffffff, 0.6);
     this.logText = this.add.text(margin + 10, 0, '', {
-      fontSize: '13px',
+      fontSize: '15px',
       color: '#ffffff',
       lineSpacing: 4,
       wordWrap: { width: msgW - 20 },
@@ -469,7 +469,7 @@ export class BattleScene extends Phaser.Scene {
     const margin = BattleScene.MARGIN;
     const cmdW = BattleScene.CMD_W;
     const cmdX = width - margin - cmdW;
-    const itemH = 20;
+    const itemH = 24;
     // 旧版の#cmd-window.battle-cmd(bottom:14,right:14,width:150px,
     // background:rgba(0,0,0,0.85))を移植。メッセージ窓と同じ帯の右側に
     // 縦並びのコマンド一覧を表示する(項目数が多い「どうぐ」等は上へ伸びる)。
@@ -484,7 +484,7 @@ export class BattleScene extends Phaser.Scene {
       .rectangle(cmdX + cmdW / 2, boxTop + boxH / 2, cmdW, boxH, 0x000000, 0.85)
       .setStrokeStyle(1, 0xffffff, 0.6);
     this.menuTexts = options.map((opt, i) =>
-      this.add.text(cmdX + 10, boxTop + 10 + i * itemH, '', { fontSize: '13px', color: opt.disabled ? '#777777' : '#ffffff' })
+      this.add.text(cmdX + 10, boxTop + 10 + i * itemH, '', { fontSize: '15px', color: opt.disabled ? '#777777' : '#ffffff' })
     );
     this.updateMenuCursor();
   }

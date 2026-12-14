@@ -47,6 +47,16 @@ export class BootScene extends Phaser.Scene {
   }
 
   preload(): void {
+    // index.htmlのローディングオーバーレイ(#loading-overlay)を、Phaserの
+    // ローダー進捗に連動して更新する。画面中央に「ローディング... ○○%」を表示。
+    const loadText = document.getElementById('loading-text');
+    const loadBar = document.getElementById('loading-bar');
+    this.load.on('progress', (p: number) => {
+      const pct = Math.round(p * 100);
+      if (loadText) loadText.textContent = `ローディング... ${pct}%`;
+      if (loadBar) loadBar.style.width = `${pct}%`;
+    });
+
     // 旧版のaudio/配下(全てローカル音源、CDN非依存)から、効果音は容量が
     // 小さいため起動時に一括プリロードする。BGMは数百KB〜5MBと大きく
     // スマホ回線での初回読み込みを重くするため、AudioManager側で
@@ -200,6 +210,14 @@ export class BootScene extends Phaser.Scene {
     this.makeHueRotatedVariant('npc_priest', 'npc_priest_classchange', 150, 2, 1.2);
 
     MapRegistry.setRawData(mapsDataJson as unknown as RawMapFile);
+
+    // 全アセットの読み込み・テクスチャ生成が完了したので、ローディング画面を
+    // フェードアウトして消す(CSSの.hiddenでopacity:0→pointer-events:none)。
+    const overlay = document.getElementById('loading-overlay');
+    if (overlay) {
+      overlay.classList.add('hidden');
+      setTimeout(() => overlay.remove(), 500);
+    }
 
     this.scene.start('Title');
   }

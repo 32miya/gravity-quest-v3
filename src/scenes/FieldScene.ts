@@ -357,22 +357,23 @@ export class FieldScene extends Phaser.Scene {
       .setAlpha(0);
     const scale = Math.min(width / this.narrationImage.width, height / this.narrationImage.height);
     this.narrationImage.setScale(scale);
-    // 旧版のCSS(bottom:16%; left:13%; width:74%; max-height:62%)では、
-    // top未指定・bottom固定によりボックスは下端(84%)を基準に内容量に応じて
-    // 上へ伸びる(中央固定ではない)。以前はY座標を額縁内側の中央(53%)に
-    // 固定していたため、1〜4行程度の短いページでは上下に大きな空白ができ、
-    // 「テキストが背景に対して少なくバランスが悪い」という指摘の原因になって
-    // いた。旧版と同じくorigin(0.5,1)で下端(84%)を基準に上へ伸ばす形にする。
+    // テキストは巻物背景の表示領域の「縦中央」に配置する(origin(0.5,0.5))。
+    // 以前は下端84%基準で上に伸ばしていたため、テキストが巻物の下部に偏り
+    // 「下の方にしか表示されない」という指摘の原因になっていた。背景画像の
+    // 実スケール後の高さから中央Yを求め、そこにテキストの中心を合わせる。
+    const bgDisplayH = this.narrationImage.height * scale;
+    const bgTop = height / 2 - bgDisplayH / 2;
+    const textCenterY = bgTop + bgDisplayH * 0.5;
     this.narrationText = this.add
-      .text(width / 2, height * 0.84, '', {
-        fontSize: '15px',
+      .text(width / 2, textCenterY, '', {
+        fontSize: '18px',
         color: '#3a2a18',
         fontFamily: 'Georgia, serif',
-        wordWrap: { width: width * 0.68 },
+        wordWrap: { width: width * 0.66 },
         lineSpacing: 10,
         align: 'center',
       })
-      .setOrigin(0.5, 1)
+      .setOrigin(0.5, 0.5)
       .setScrollFactor(0)
       .setDepth(201)
       .setAlpha(0);
@@ -1284,12 +1285,12 @@ export class FieldScene extends Phaser.Scene {
 
   private createMessageBox(): void {
     const { width, height } = this.scale;
-    const fixedH = Math.round(height * 0.25);
+    const fixedH = Math.round(height * 0.28);
     this.messageBg = this.add.rectangle(0, 0, 0, 0, 0x000000, 0.85).setStrokeStyle(2, 0xffffff);
     this.messageText = this.add.text(0, 0, '', {
-      fontSize: '13px',
+      fontSize: '17px',
       color: '#ffffff',
-      lineSpacing: 4,
+      lineSpacing: 5,
       wordWrap: { width: width - 48 },
     }).setFixedSize(width - 48, fixedH - 20);
     this.messageBox = this.add.container(0, 0, [this.messageBg, this.messageText]).setScrollFactor(0);
@@ -1329,7 +1330,7 @@ export class FieldScene extends Phaser.Scene {
     this.messageText.setText(body + (hasMore ? '\n▼' : ''));
 
     const { width, height } = this.scale;
-    const fixedH = Math.round(height * 0.25);
+    const fixedH = Math.round(height * 0.28);
     const boxY = height - fixedH / 2 - 8;
     this.messageBg.setPosition(width / 2, boxY).setSize(width - 16, fixedH);
     this.messageText.setPosition(24, boxY - fixedH / 2 + 10);
@@ -1432,7 +1433,7 @@ export class FieldScene extends Phaser.Scene {
     this.shopBg?.destroy();
     const { width, height } = this.scale;
     const labels = this.shopLabels();
-    const lineH = 22;
+    const lineH = 26;
     const padX = 14;
     const padY = 10;
     const menuW = Math.min(width - 16, 260);
@@ -1446,7 +1447,7 @@ export class FieldScene extends Phaser.Scene {
     this.shopTexts = labels.map((label, i) =>
       this.add
         .text(menuX + padX, menuY + padY + i * lineH, (i === this.shopCursorIndex ? '▶ ' : '　') + label, {
-          fontSize: '14px',
+          fontSize: '16px',
           color: i === this.shopCursorIndex ? '#ffe080' : '#ffffff',
         })
         .setScrollFactor(0)
@@ -1593,7 +1594,7 @@ export class FieldScene extends Phaser.Scene {
     this.listMenuTexts.forEach((t) => t.destroy());
     this.listMenuBg?.destroy();
     const { width, height } = this.scale;
-    const lineH = 22;
+    const lineH = 26;
     const padX = 14;
     const padY = 10;
     const menuW = Math.min(width - 16, 220);
@@ -1607,7 +1608,7 @@ export class FieldScene extends Phaser.Scene {
     this.listMenuTexts = this.listMenuLabels.map((label, i) =>
       this.add
         .text(menuX + padX, menuY + padY + i * lineH, (i === this.listMenuCursor ? '▶ ' : '　') + label, {
-          fontSize: '14px',
+          fontSize: '16px',
           color: i === this.listMenuCursor ? '#ffe080' : '#ffffff',
         })
         .setScrollFactor(0)
