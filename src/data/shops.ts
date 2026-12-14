@@ -1,19 +1,59 @@
 import { ITEMS } from './items';
 import type { GameFlags, ItemDef } from './types';
 
-// 旧版のeventWeaponShop()/eventShop()の品揃え選択ロジックをそのまま移植。
-// 実際にはマップIDごとに細かい価格帯の分岐があったが、v3ではストーリー進行
-// フラグ(GameState.flags)がまだ実装されていないため、町下町エニシア
-// (map_town_01/map_castle_01)向けの「フラグ未達成時のデフォルト価格帯」と、
-// それ以外のマップ向けの「所持金に応じた動的選択」の2系統だけを移植している。
-// 個別の町ごとの価格帯(ガルド村は中級品、フロストは最高級品、等)は
-// 今回のスコープ外の今後の課題。
+// 旧版のeventWeaponShop()/eventShop()の品揃え選択ロジックを移植し、地域ごとの
+// 特色(港町は水/海属性、雪国は氷耐性、砂漠は炎耐性、魔法都市は呪文補助、等)を
+// 加えたもの。城下町エニシア(map_town_01/map_castle_01)はストーリー進行フラグ
+// による段階的な価格上限解放、それ以外の地方の町は「所持金に応じた動的選択」に
+// 加えて、その地域テーマに合う装備・アイテムを優先的に並べる。
 const SQ_EXCL = new Set([
   'meteorite_fragment', 'dragon_scale_red', 'dragon_scale_blue', 'dragon_scale_gold',
   'w_star_sword', 'acc_star_bracelet', 'a_sea_armor', 'acc_sea_ring', 'i_star_frag',
 ]);
 
 const ITEM_SHOP_STAPLES = ['i01', 'i02', 'i03', 'i05', 'i12', 'i13', 'i14', 'i15', 'i16', 'i17'];
+
+// 地域テーマ: マップIDのキーワード → その地域で優先的に並ぶ装備のeffect/属性。
+// 港町は水耐性、雪国は氷耐性、砂漠/火山は炎耐性、魔法都市は呪文補助。
+interface RegionTheme {
+  match: (mapId: string) => boolean;
+  // 優先する装備のeffect名(武器屋の地域特色品)。
+  equipEffects: string[];
+  // 優先するアイテムID(道具屋の地域特産品)。
+  itemIds: string[];
+  label: string;
+}
+
+const REGION_THEMES: RegionTheme[] = [
+  {
+    label: '海・港',
+    match: (m) => /port|coral|fishing|salmon|nord|harbor|sango/.test(m),
+    equipEffects: ['water_resist', 'resist_ice'],
+    itemIds: ['i08'], // トヘロスの水
+  },
+  {
+    label: '雪・氷',
+    match: (m) => /frost|snow|ice/.test(m),
+    equipEffects: ['resist_ice'],
+    itemIds: ['i06'], // まんげつそう(凍結・麻痺対策)
+  },
+  {
+    label: '砂漠・火',
+    match: (m) => /oasis|desert|deserta|lava|volcano/.test(m),
+    equipEffects: ['resist_fire'],
+    itemIds: ['i02'], // 毒消し草(砂漠の毒虫対策)
+  },
+  {
+    label: '魔法都市',
+    match: (m) => /estoria|rosalia|elfheim|magic/.test(m),
+    equipEffects: ['spell_power_up', 'mp_regen', 'mp_cost_reduce'],
+    itemIds: ['i03', 'i16'], // 魔法のせいすい・まなのたね
+  },
+];
+
+function regionThemeFor(mapId: string): RegionTheme | null {
+  return REGION_THEMES.find((t) => t.match(mapId)) ?? null;
+}
 
 function isMainTownOrCastle(mapId: string): boolean {
   return mapId.includes('town_01') || mapId.includes('castle_01');
@@ -40,7 +80,13 @@ export function getWeaponShopStock(npcId: string, mapId: string, flags: GameFlag
     const maxP = Math.max(200, gold * 1.5);
     let cands = allEquip.filter((i) => i.price <= maxP);
     if (cands.length === 0) cands = allEquip;
-    ids = cands.slice(-6).map((i) => i.id);
+    // その地域のテーマに合う装備(買える価格帯)を先頭に優先配置する。
+    const theme = regionThemeFor(mapId);
+    const themed = theme
+      ? cands.filter((i) => i.effect && theme.equipEffects.includes(i.effect)).map((i) => i.id)
+      : [];
+    const rest = cands.slice(-6).map((i) => i.id).filter((id) => !themed.includes(id));
+    ids = [...themed.slice(0, 3), ...rest].slice(0, 6);
   }
   if (ids.length === 0) ids = allEquip.slice(0, 3).map((i) => i.id);
   return ids.map((id) => ITEMS[id]).filter((i): i is ItemDef => !!i);
@@ -69,8 +115,16 @@ export function getItemShopStock(mapId: string, flags: GameFlags, gold: number):
     let cands = allTools.filter((i) => i.price <= maxP);
     if (cands.length === 0) cands = allTools;
     const staples = cands.filter((i) => ITEM_SHOP_STAPLES.includes(i.id)).map((i) => i.id);
-    const rotating = cands.filter((i) => !ITEM_SHOP_STAPLES.includes(i.id)).map((i) => i.id).slice(-6);
-    ids = [...staples, ...rotating];
+    // その地域の特産アイテム(買える価格帯なら)を定番の次に並べる。
+    const theme = regionThemeFor(mapId);
+    const themed = theme
+      ? cands.filter((i) => theme.itemIds.includes(i.id) && !staples.includes(i.id)).map((i) => i.id)
+      : [];
+    const rotating = cands
+      .filter((i) => !ITEM_SHOP_STAPLES.includes(i.id) && !themed.includes(i.id))
+      .map((i) => i.id)
+      .slice(-5);
+    ids = [...staples, ...themed, ...rotating];
   }
   if (ids.length === 0) ids = allTools.slice(0, 3).map((i) => i.id);
   return ids.map((id) => ITEMS[id]).filter((i): i is ItemDef => !!i);
