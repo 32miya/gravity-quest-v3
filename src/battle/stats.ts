@@ -87,12 +87,15 @@ export function effectiveSpellCost(member: PartyMember, baseCost: number): numbe
 }
 
 // 毎ラウンド開始時のMP自然回復量。mp_regen=5、mp_regen_large=15。
+// mp_recovery_use(祈りの指輪)は装備メニューに「つかう」導線がないため、
+// 装備中の毎ターン小回復(3)として機能させる。
 export function mpRegenPerRound(member: PartyMember): number {
   let total = 0;
   for (const id of equippedIds(member.equipment)) {
     const effect = ITEMS[id]?.effect;
     if (effect === 'mp_regen') total += 5;
     else if (effect === 'mp_regen_large') total += 15;
+    else if (effect === 'mp_recovery_use') total += 3;
   }
   return total;
 }

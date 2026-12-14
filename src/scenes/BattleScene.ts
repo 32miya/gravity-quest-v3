@@ -7,7 +7,7 @@ import { ITEMS } from '../data/items';
 import { SPELLS } from '../data/spells';
 import { mostInjuredAlly, deadAlly, spellPowerMult, mpRegenPerRound, effectiveSpellCost, partyRewardMult, effectiveDef, effectiveSpd } from '../battle/stats';
 import { applyLevelUps } from '../battle/leveling';
-import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, getPhysicalReflectPct, statusResistMultiplier, getIncomingDamageMult, getSpellReflectChance } from '../battle/combat';
+import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, getPhysicalReflectPct, statusResistMultiplier, getIncomingDamageMult, getSpellReflectChance, hasCursedImmobilize } from '../battle/combat';
 import { handleBossVictorySQ } from '../data/substories';
 import { decideAutoAction, STRATEGY_NAMES, STRATEGY_ORDER } from '../battle/autoBattle';
 import type { AutoStrategy } from '../battle/autoBattle';
@@ -427,6 +427,13 @@ export class BattleScene extends Phaser.Scene {
     // 行動できないままターンを終える(旧版index.html 16636行付近と同じ文言)。
     if (actor.tmpSleep && actor.tmpSleep > 0) {
       this.log(`${actor.name}は うごけない！`);
+      this.busy = true;
+      this.time.delayedCall(900, () => this.afterActorTurn());
+      return;
+    }
+    // 呪いの装備(あくまのよろい等 cursed_immobilize)で12%で行動不能になる。
+    if (hasCursedImmobilize(actor.equipment) && Math.random() < 0.12) {
+      this.log(`${actor.name}は 呪いの そうびに しばられて\nうごけない！`);
       this.busy = true;
       this.time.delayedCall(900, () => this.afterActorTurn());
       return;

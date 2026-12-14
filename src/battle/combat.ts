@@ -77,8 +77,17 @@ export function statusResistMultiplier(equipment?: EquipmentSlots): number {
     if (effect === 'status_immune') mult = 0;
     else if (effect === 'status_resist_high') mult = Math.min(mult, 0.4);
     else if (effect === 'status_resist') mult = Math.min(mult, 0.7);
+    // 魔除けの聖印(resist_death): 即死攻撃は未実装のため、代わりに暗黒攻撃の
+    // 封印等の状態異常発生率を半減させるお守りとして機能させる。
+    else if (effect === 'resist_death') mult = Math.min(mult, 0.5);
   }
   return mult;
+}
+
+// 呪いの装備(cursed_immobilize、あくまのよろい等)による行動不能の有無。
+// 装備していると毎ターン一定確率(12%)で体が動かなくなる。
+export function hasCursedImmobilize(equipment?: EquipmentSlots): boolean {
+  return equipmentEffects(equipment).includes('cursed_immobilize');
 }
 
 // 物理反射装備(physical_reflect)の反射率。
