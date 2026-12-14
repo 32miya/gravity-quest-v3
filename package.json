@@ -7,12 +7,16 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "preview": "vite preview",
-    "build:single": "tsc && node scripts/generate-single-file-manifest.mjs && SINGLE_FILE=1 vite build"
+    "build:single": "tsc && node scripts/generate-single-file-manifest.mjs && SINGLE_FILE=1 vite build",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "devDependencies": {
+    "jsdom": "^31.3.0",
     "typescript": "~6.0.2",
     "vite": "^8.3.0",
-    "vite-plugin-singlefile": "^2.3.3"
+    "vite-plugin-singlefile": "^2.3.3",
+    "vitest": "^2.1.9"
   },
   "dependencies": {
     "phaser": "^3.90.0"
