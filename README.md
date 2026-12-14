@@ -1,4 +1,4 @@
-# GRAVITY QUEST v3
+# GRAVITY QUEST v4
 
 `~/Workspace/games/gravity-quest` (単一HTML版) の後継として、
 Phaser 3 + TypeScript + Vite で「制御方法(内部アーキテクチャ)」だけを
@@ -6,6 +6,12 @@ Phaser 3 + TypeScript + Vite で「制御方法(内部アーキテクチャ)」�
 呪文/アイテム等)は旧版から実データのまま移植済み。
 
 旧版(gravity-quest/)には一切変更を加えていません。
+
+> **バージョン表記について**: このPhaser版はユーザー呼称に合わせて
+> 「v4」で統一しています(タイトル画面・ブラウザタブ・本READMEすべてv4)。
+> リポジトリ名/npmパッケージ名は作成経緯から `gravity-quest-v3` のままですが、
+> これは内部識別子であり、表示上のバージョン(v4)とは別物です。
+> localStorageの保存キーも `gq_v4_adventure_book` でv4に揃えています。
 
 ## 起動方法(重要: HTMLファイルを直接ダブルクリックでは開けません)
 
