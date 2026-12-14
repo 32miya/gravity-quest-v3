@@ -90,8 +90,9 @@ export function getPhysicalReflectPct(equipment?: EquipmentSlots): number {
   return pct;
 }
 
-// 呪文反射(マホカンタ系装備)の発動確率。旧版のボス固有スキルからの呪文攻撃を
-// 想定した機能で、v3では敵側の呪文攻撃自体が未実装のため現状は未使用(将来の拡張用)。
+// 呪文反射(マホカンタ系装備)の発動確率。敵の magic_attack/dark_attack 等の
+// 魔法攻撃を受ける前に判定し、発動すると敵自身にダメージが跳ね返る
+// (2026-12-14、敵の魔法攻撃実装に合わせて配線)。
 export function getSpellReflectChance(equipment?: EquipmentSlots): number {
   let chance = 0;
   for (const effect of equipmentEffects(equipment)) {

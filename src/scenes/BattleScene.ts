@@ -7,7 +7,7 @@ import { ITEMS } from '../data/items';
 import { SPELLS } from '../data/spells';
 import { mostInjuredAlly, deadAlly, spellPowerMult, mpRegenPerRound, effectiveSpellCost, partyRewardMult, effectiveDef, effectiveSpd } from '../battle/stats';
 import { applyLevelUps } from '../battle/leveling';
-import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, getPhysicalReflectPct, statusResistMultiplier, getIncomingDamageMult } from '../battle/combat';
+import { calculateMonsterAttack, calculatePlayerAttack, calculateSpellDamage, getPhysicalReflectPct, statusResistMultiplier, getIncomingDamageMult, getSpellReflectChance } from '../battle/combat';
 import { handleBossVictorySQ } from '../data/substories';
 import { decideAutoAction, STRATEGY_NAMES, STRATEGY_ORDER } from '../battle/autoBattle';
 import type { AutoStrategy } from '../battle/autoBattle';
@@ -1134,11 +1134,31 @@ export class BattleScene extends Phaser.Scene {
     this.time.delayedCall(900, next);
   }
 
+  // マホカンタ系装備(spell_reflect_always/spell_reflect_low)による呪文反射判定。
+  // 発動した場合は敵にダメージを跳ね返して true を返す(呼び出し側は本来の
+  // ダメージ処理をスキップする)。damageはもし反射しなかった場合のダメージ量。
+  private tryReflectSpell(enemy: EnemyInstance, target: PartyMember, damage: number, next: () => void): boolean {
+    const chance = getSpellReflectChance(target.equipment);
+    if (chance <= 0 || Math.random() >= chance) return false;
+    enemy.hp -= damage;
+    AudioManager.playSe(this, 'magic_cast');
+    this.cameras.main.flash(200, 120, 200, 255);
+    this.updateHpDisplay();
+    let msg = `${enemy.displayName}の じゅもん こうげき！\n${target.name}の マホカンタが じゅもんを はねかえした！\n${enemy.displayName}に ${damage}の ダメージ！`;
+    if (enemy.hp <= 0) msg += this.finishEnemy(enemy);
+    this.log(msg);
+    this.updatePartyStatus();
+    this.time.delayedCall(1000, next);
+    return true;
+  }
+
   // 攻撃呪文(magic_attack): 守備力を半分しか考慮しない魔法ダメージ。
   private enemyMagicAttack(enemy: EnemyInstance, target: PartyMember, next: () => void): void {
     const base = Math.floor(enemy.def.atk * 0.9);
     const defMult = getIncomingDamageMult(target.equipment, null, true);
     const dmg = Math.max(1, Math.floor((base - effectiveDef(target) / 6) * defMult) + Math.floor(Math.random() * 6));
+    // マホカンタ系装備なら敵へ反射する。
+    if (this.tryReflectSpell(enemy, target, dmg, next)) return;
     target.hp = Math.max(0, target.hp - dmg);
     AudioManager.playSe(this, 'magic_cast');
     this.cameras.main.flash(180, 120, 40, 200);
@@ -1171,6 +1191,8 @@ export class BattleScene extends Phaser.Scene {
     const base = Math.floor(enemy.def.atk * 1.1);
     const defMult = getIncomingDamageMult(target.equipment, 'dark', true);
     const dmg = Math.max(1, Math.floor((base / 2 - effectiveDef(target) / 6) * defMult) + Math.floor(Math.random() * 8));
+    // マホカンタ系装備なら敵へ反射する(封印も付与されない)。
+    if (this.tryReflectSpell(enemy, target, dmg, next)) return;
     target.hp = Math.max(0, target.hp - dmg);
     AudioManager.playSe(this, 'magic_cast');
     this.cameras.main.flash(200, 60, 0, 90);
