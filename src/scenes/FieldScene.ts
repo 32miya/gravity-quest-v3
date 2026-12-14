@@ -33,6 +33,7 @@ import {
   SUBSTORIES,
 } from '../data/substories';
 import { getPostgameNpcs } from '../data/postgameNpcs';
+import { getProgressDialogue } from '../data/npcProgressDialogue';
 import { changeClass, otherJobs } from '../data/classChange';
 import { BASE_FACING_RIGHT, extIdForJob, partyTextureKey } from '../data/partySprites';
 import { decoDisplayScale, FLOOR_DECO_KEYS, PASSABLE_DECO_IDS } from '../data/decoAssets';
@@ -1469,7 +1470,10 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private showMessage(npc: TownNpc): void {
-    this.activeNpcMessages = npc.messages;
+    // 進行対応NPC(街の老人・市民・吟遊詩人・子供等)は、ストーリー段階に応じた
+    // 台詞を使う。対象外・該当段階の台詞が無ければ従来の固定会話(npc.messages)。
+    const progress = getProgressDialogue(npc.id);
+    this.activeNpcMessages = progress ?? npc.messages;
     this.activeMessagePage = 0;
     this.activeNpc = npc;
     this.onMessageClose = undefined;
