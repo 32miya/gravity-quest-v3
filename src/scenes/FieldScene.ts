@@ -267,8 +267,12 @@ export class FieldScene extends Phaser.Scene {
       );
       keyboard.on('keydown-M', () => this.toggleFieldMenu());
       keyboard.on('keydown-ESC', () => {
+        // Bボタン(ESC)でキャンセル・戻る。優先度の高い全画面UIから順に閉じ、
+        // 最後にフィールドコマンドメニュー(listMenu)を閉じる
+        // (Aで開いたメニューをBで閉じられるようにする)。
         if (this.worldMapOpen) this.closeWorldMap();
         else if (this.equipMenuOpen) this.closeEquipMenu();
+        else if (this.listMenuOpen) this.closeListMenu();
       });
     }
 
@@ -885,7 +889,14 @@ export class FieldScene extends Phaser.Scene {
       (n) => this.isNpcActive(n) && Math.abs(n.tileX - state.posX) + Math.abs(n.tileY - state.posY) === 1
     );
     const target = adjacent.find((n) => !n.id.startsWith('deco_') && !n.id.startsWith('obj_deco_')) ?? adjacent[0];
-    if (!target) return;
+    // 操作対象(話せるNPC・調べられる宝箱等)が隣接していない場合は、
+    // フィールドコマンドメニューを開く(A/Enterで決定とメニューを兼ねる)。
+    // interact()はメニュー類が全て閉じているとき(キー分岐の最終else)のみ
+    // 呼ばれるため、ここでメニューを開いても二重実行は起きない。
+    if (!target) {
+      this.toggleFieldMenu();
+      return;
+    }
     AudioManager.playSe(this, 'decision');
     // 話しかけられたNPCはプレイヤーの方を向く(旧版2026-09-17追加、checkAction()
     // 内のnpcFacingDir設定を移植)。徘徊移動時のテクスチャ差し替え(上のtickNpcWander()
