@@ -514,10 +514,23 @@ export function narrateDragonSpirit(): string[] {
       `現在の 収集状況：\n${have}`,
     ];
   }
-  // 金竜の鱗(魔王城の澱みの化身撃破時に入手)は、その撃破イベント自体が
-  // v3では未実装のため現状は入手不可能で、この分岐には到達しない。
-  // 将来その boss を実装した際にそのまま機能するよう残してある。
-  return ['【竜霊グラドス】\n……全ての 鱗が 揃った……！\nこれで……呪縛を 断ち切れる……！\n我と 共に 試練を 乗り越えてくれ！！'];
+  // 三種の鱗が全て揃った → グラドスの呪縛を浄化し、サブクエスト完了。
+  // 英雄のヤリ(w_spear_11)を授かる。鱗は浄化に使われて消費される。
+  const messages = [
+    '【竜霊グラドス】\n……全ての 鱗が 揃った……！\nこれで……呪縛を 断ち切れる……！',
+    '三種の 竜鱗が まばゆい 光を 放ち\nグラドスを 包み込んだ……！\n澱みが 払われ、正気を 取り戻していく……！',
+    '【竜霊グラドス】\n……礼を 言うぞ 末裔よ。\nこの 槍を 受け取るがよい——\n初代王家に 伝わる 英雄の ヤリじゃ。',
+  ];
+  // 浄化に使った鱗を消費する。
+  for (const scaleId of ['dragon_scale_red', 'dragon_scale_blue', 'dragon_scale_gold']) {
+    for (const m of state.party) {
+      const idx = m.inventory.indexOf(scaleId);
+      if (idx >= 0) m.inventory.splice(idx, 1);
+    }
+  }
+  state.flags.flag_dragon_spirit_cleared = true;
+  messages.push(...grantSQReward('sq_04'));
+  return messages;
 }
 
 // 旧版のnpc_story_hermit分岐を移植。flag_king_met/flag_dharma_north_visited/
@@ -688,15 +701,22 @@ function narrateSubSmith(): string[] {
   const starFragOwner = state.party.find((m) => (fragIdx = m.inventory.indexOf('i_star_frag')) !== -1);
   if (starFragOwner) {
     starFragOwner.inventory.splice(fragIdx, 1);
-    const target = state.party[0];
-    if (target.inventory.length < 8) target.inventory.push('w_star_sword');
-    else target.inventory[0] = 'w_star_sword';
     state.flags.flag_weapon_forged = true;
-    return [
+    const messages = [
       '【伝説の鍛冶屋】\nおお！ それは 『ほしのカケラ』！！\nよし、約束通り お前の武器を\n最強に 鍛え直してやろう！',
       'カン！ コン！ カン！……',
-      '最強の武器『星砕きの剣』を\nてにいれた！',
     ];
+    // sq_06を完了させ、星砕きの剣+星降る腕輪(grantSQReward)を付与する。
+    // 以前はflag_weapon_forgedを立てて剣を手渡すだけでsq_06が未完了のまま
+    // 報酬の星降る腕輪ももらえなかった(2026-12-14修正)。
+    if (!state.isSQDone('sq_06')) {
+      messages.push(...grantSQReward('sq_06'));
+    } else {
+      const target = state.party.find((m) => m.inventory.length < 8) ?? state.party[0];
+      if (target.inventory.length < 8) target.inventory.push('w_star_sword');
+      messages.push('最強の武器『星砕きの剣』を\nてにいれた！');
+    }
+    return messages;
   }
 
   const messages = [
