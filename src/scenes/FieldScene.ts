@@ -36,7 +36,8 @@ import { getPostgameNpcs } from '../data/postgameNpcs';
 import { getProgressDialogue } from '../data/npcProgressDialogue';
 import { changeClass, otherJobs } from '../data/classChange';
 import { BASE_FACING_RIGHT, extIdForJob, partyTextureKey } from '../data/partySprites';
-import { decoDisplayScale, FLOOR_DECO_KEYS, PASSABLE_DECO_IDS } from '../data/decoAssets';
+import { decoDisplayScale, PASSABLE_DECO_IDS } from '../data/decoAssets';
+import { resolveNpcVisual, type NpcVisual } from '../data/npcVisual';
 import { computeChokepoints } from '../data/chokepoints';
 import { BET_OPTIONS, blackjackTotal, cardStr, evaluatePokerHand, handStr, newDeck } from '../data/casino';
 import type { Card } from '../data/casino';
@@ -541,185 +542,10 @@ export class FieldScene extends Phaser.Scene {
   // と同じ考え方。
   private static readonly NPC_BASE_FACING_RIGHT = new Set(['elder', 'guard', 'king', 'merchant', 'maid', 'vetsage']);
 
-  // 旧版の_decoMap(index.html 10661〜10725行)+個別の画像割り当て
-  // (externalImages['decoXxxGQ']優先、index.html 1960〜2420行付近)が実際に
-  // 使っている実素材との対応。旧版で実画像の割り当てが見つからなかったid
-  // (obj_deco_dresser/obj_deco_gravestone/obj_deco_iron_fence等、キー自体は
-  // _decoMapにあるが読み込み先が存在しない「死んだ参照」)はここに含めず、
-  // 従来通りDecoTextures.tsの手続き生成にフォールバックする(実データに
-  // 存在しないものを捏造しないため)。
-  private static readonly DECO_REAL_IMAGE: Record<string, string> = {
-    obj_deco_flower_s: 'deco_flower_wild_a',
-    obj_deco_flower_m: 'deco_flower_bed_a',
-    obj_deco_flower_l: 'deco_flower_bed_stone',
-    obj_deco_statue_woman: 'deco_statue_woman',
-    obj_deco_statue_knight: 'deco_statue_knight',
-    obj_deco_statue_angel: 'deco_statue_angel',
-    obj_deco_statue_lion: 'deco_statue_lion',
-    obj_deco_fountain_l: 'deco_fountain_large',
-    obj_deco_fountain_s: 'deco_fountain_large',
-    obj_deco_well: 'deco_well_bucket',
-    obj_deco_barrel: 'deco_barrel_a',
-    obj_deco_lamp_post: 'deco_lamp_post',
-    obj_deco_sign_inn: 'deco_sign_inn',
-    obj_deco_sign_shop: 'deco_sign_board',
-    obj_deco_sign_potion: 'deco_sign_potion',
-    obj_deco_sign_shield: 'deco_sign_shield',
-    obj_deco_vase: 'deco_vase_tall',
-    obj_deco_rug_red: 'deco_rug_red',
-    obj_deco_rug_blue: 'deco_rug_blue',
-    obj_deco_bones: 'deco_bones_gq',
-    obj_deco_stone_lantern: 'deco_stone_lantern_gq',
-    obj_deco_banner: 'deco_banner_gq',
-    obj_deco_market_awning_red: 'deco_market_awning_red_gq',
-    obj_deco_market_awning_blue: 'deco_market_awning_blue_gq',
-    obj_deco_flower_cart: 'deco_flower_cart_gq',
-    obj_deco_crate: 'deco_crate_gq',
-    obj_deco_weapon_rack: 'deco_weapon_rack_gq',
-    obj_deco_armor_stand: 'deco_armor_stand_gq',
-    obj_deco_fireplace: 'deco_fireplace_gq',
-    obj_deco_rune_circle: 'deco_rune_circle_gq',
-    obj_deco_arcane_orb: 'deco_arcane_orb_gq',
-    obj_deco_gargoyle: 'deco_gargoyle_gq',
-    obj_deco_stained_window: 'deco_stained_window_gq',
-    obj_deco_bookshelf: 'deco_bookshelf_gq',
-    obj_bookshelf: 'deco_bookshelf_gq',
-    obj_bookshelf2: 'deco_bookshelf2_gq',
-    obj_bed: 'deco_bed_gq',
-    obj_bed_inn: 'deco_bed_gq',
-    obj_herb_pot: 'deco_flower_pot_large',
-    obj_counter: 'deco_counter_wood_gq',
-    obj_parents_relic: 'deco_painting_portrait',
-    // 旧版2026-09-17追加分(新規タイルシートの城内調度品11種)をそのまま移植。
-    obj_deco_bench: 'deco_bench',
-    obj_deco_painting_a: 'deco_painting_a',
-    obj_deco_painting_b: 'deco_painting_b',
-    obj_deco_painting_c: 'deco_painting_c',
-    obj_deco_church_window: 'deco_church_window',
-    obj_deco_magic_circle: 'deco_magic_circle',
-    obj_deco_wardrobe_purple: 'deco_wardrobe_purple',
-    obj_deco_flower_vase_tall: 'deco_flower_vase_tall',
-    obj_deco_banquet_table: 'deco_banquet_table',
-    obj_deco_chair_red: 'deco_chair_red',
-    obj_deco_throne_chair_pair: 'deco_throne_chair_pair',
-    // 実素材が読み込み済みなのに配線されておらず簡易プレースホルダーに
-    // フォールバックしていた分を配線(2026-09-18、ユーザー報告)。
-    obj_deco_rock_pile: 'deco_rock_pile',
-    obj_deco_iron_fence: 'deco_fence_iron',
-    obj_fountain: 'deco_fountain_large',
-    obj_fountain_large: 'deco_fountain_large',
-    obj_statue: 'deco_statue_bust',
-    obj_deco_cave_skeleton: 'deco_cave_skeleton',
-    obj_deco_ore_cart: 'deco_ore_cart',
-    obj_deco_ore_cart_gem: 'deco_ore_cart_gem',
-    obj_deco_coal_pile: 'deco_coal_pile',
-    obj_deco_gravestone: 'deco_gravestone',
-    obj_deco_jail_bars: 'deco_jail_bars',
-    obj_deco_fruit_stall: 'deco_fruit_stall',
-    obj_deco_sakura_tree: 'deco_sakura_tree',
-    obj_deco_dresser: 'deco_dresser',
-    obj_deco_camp_tent: 'deco_camp_tent',
-    obj_deco_crystal_blue: 'deco_crystal_blue',
-    obj_deco_crystal_torch: 'deco_crystal_torch',
-    obj_deco_rowboat: 'deco_rowboat',
-    obj_deco_food_cart: 'deco_food_cart',
-    obj_deco_park_bench: 'deco_park_bench',
-    obj_deco_forest_tree: 'deco_forest_tree',
-    obj_deco_palm_grove: 'deco_palm_grove',
-    obj_deco_pine_cluster: 'deco_pine_cluster',
-    obj_deco_volcano_cone: 'deco_volcano_cone',
-    obj_deco_ornate_floor: 'deco_ornate_floor',
-    obj_deco_cave_mushroom: 'deco_cave_mushroom',
-  };
-
-  // NPCのidから見た目を決める。装飾/宝箱/神父/カジノ等は昔から静止した単一画像
-  // (旧版でも方向別素材を持たない)、それ以外の「人物」は上のNPC_DIRECTIONAL_TYPES
-  // にある前/横/後の実素材を使い、移動方向に応じて出し分ける
-  // (旧版のdrawAnimatedNpcSprite()と同じ体験。以前は前向き1枚だけを使い回して
-  // いたため、NPCが左右/上に歩いても表情が変わらず不自然だった)。
-  private resolveNpcVisual(
-    npc: TownNpc
-  ): { type: string } | { key: string; tint?: number; scale?: number; person?: boolean; deco?: boolean } {
-    const id = npc.id.toLowerCase();
-    // DECO_REAL_IMAGEにあるものは、同名の手続き生成テクスチャが既に存在する
-    // 場合でも実素材を優先する(以前は下のexists()判定に先に一致してしまい
-    // 実素材へ切り替わらなかった)。
-    // deco:true を付与することで drawNpcs() がデコ用スケール・下端基準で描画する
-    // (床貼り付け型のラグ/魔法陣は除く)。
-    const realKey = FieldScene.DECO_REAL_IMAGE[id];
-    if (realKey) return { key: realKey, deco: !FLOOR_DECO_KEYS.has(realKey) };
-    if (this.textures.exists(npc.id)) return { key: npc.id }; // npc_elder/npc_guard等、id自体がキーと一致
-    // 採取可能アイテム(種/断章)は宝箱グラフィックで表示。
-    if (id.startsWith('obj_seed_') || id.startsWith('obj_tome_')) {
-      return { key: 'deco_treasure_chest' };
-    }
-    // 大型装飾の当たり判定確保専用マーカー(旧版でも何も描画しない)。
-    if (id === 'obj_fill' || id === 'obj_statue_foot' || id === 'obj_flower_fill' || id === 'obj_fountain_fill' || id === 'obj_eden_entrance') {
-      return { key: 'invisible' };
-    }
-    // 宝箱: 実素材(deco_treasure_chest、旧版のexternalImages['chestGQ']相当)が
-    // 既にpublic/assets/deco/に存在し読み込み済みだったにも関わらず、手続き生成の
-    // 簡易マーカー(makeChestTexture('obj_chest'))が使われていた不具合の修正
-    // (2026-09-18、ユーザー報告「簡易グラフィックになってしまっているところ」)。
-    if (id.includes('chest')) return { key: 'deco_treasure_chest' };
-    if (
-      id.startsWith('deco_') ||
-      id.startsWith('obj_deco_') ||
-      id.startsWith('obj_bookshelf')
-    ) {
-      return { key: 'obj_deco' };
-    }
-    // 神父(旧版のexternalImages['priest']、方向別素材を持たない単一の実画像)。
-    // 縦長の肖像画(96x200、高さ/幅比2.08)のため、下のisTallDeco判定に
-    // person:trueで除外を伝え、装飾用の縮小スケールが誤って適用されない
-    // ようにする。
-    if (id.includes('priest')) return { key: 'npc_priest', person: true };
-    // 転職の神父(ダーマ神殿、npc_class_change)。旧版index.html 11422〜11428行では
-    // 常にexternalImages['priest']をhue-rotate(150deg) saturate(2) brightness(1.2)
-    // フィルタで描画しており、elder(老人)画像は一切使われない。BootScene.create()で
-    // 同じCSS filterをCanvas 2Dで事前適用したnpc_priest_classchangeテクスチャを使う
-    // (以前はPhaserのtintで近似していたが、色相回転を再現できず別物の茶色になって
-    // いた不具合の修正、2026-09-18)。
-    if (id === 'npc_class_change') return { key: 'npc_priest_classchange', person: true };
-    if (id.includes('king')) return { type: 'king' };
-    // 宮廷の熟練賢者(旧版のnpcVetSage)。「sage」を含む前に判定する。
-    // archmage/spirit/hermit/oracle/ghost は神秘的な存在 → vetsage。
-    if (id.includes('vetsage') || id.includes('vet_sage') || id.includes('archmage') || id.includes('spirit') || id.includes('hermit') || id.includes('oracle') || id.includes('ghost')) return { type: 'vetsage' };
-    // 宮廷の賢者/助言者(旧版のnpcSage)。mage/monk/scholar も同系列。
-    if (id.includes('advisor') || id.includes('sage') || id.includes('mage') || id.includes('monk') || id.includes('scholar')) return { type: 'sage' };
-    // 貴族・宮廷書記官(旧版のnpcNoble/npcNobleM)。
-    if (id.includes('noble')) return { type: id.includes('_m') || id.endsWith('m') ? 'noble_m' : 'noble' };
-    // 侍女(旧版のnpcMaidA/npcMaidB)。
-    if (id.includes('maid')) return { type: id.includes('_b') || id.endsWith('b') ? 'maid_b' : 'maid' };
-    // knight/captain/herald/warden も兵士・衛兵として扱う。
-    if (id.includes('guard') || id.includes('soldier') || id.includes('veteran') || id.includes('knight') || id.includes('captain') || id.includes('herald') || id.includes('warden')) return { type: 'guard' };
-    // guide は道案内の老人 → elder。
-    if (id.includes('elder') || id.includes('guide')) return { type: 'elder' };
-    // 武器屋/バザール/市場の店主(旧版のexternalImages['weaponShop']、
-    // drawLargeSpriteLocal()で通常の人物(48px)より大きい64pxで描画される)。
-    // 「shop」を含むという理由だけで下のnpcMerchant(行商人)判定に落ちない
-    // よう、item_shopより先に判定する。
-    // npc_shop_weapon/npc_shop_armor のように語順が逆になっているIDも武器屋グラフィックを使う。
-    // bazaar/market 系NPCは露天商・行商人なので merchant にフォールスルーさせる。
-    if (id.includes('weapon_shop') || id.includes('shop_weapon') || id.includes('shop_armor') || id.includes('armor_shop') || id === 'npc_strong_weapon_shop') {
-      return { key: 'npc_weapon_shop', scale: 64 / 48, person: true };
-    }
-    // 道具屋の店主(旧版のexternalImages['itemShop']、方向別素材を持たない
-    // 単一の実画像)。
-    if (id.includes('item_shop') || id.includes('shop') || id === 'npc_border_shop') {
-      return { key: 'npc_item_shop', person: true };
-    }
-    // smith/bazaar/market/stall/trader も商人系グラフィックで表示。
-    if (id.includes('merchant') || id.includes('smith') || id.includes('bazaar') || id.includes('market') || id.includes('stall') || id.includes('trader') || id.includes('peddler')) return { type: 'merchant' };
-    if (id.includes('inn')) return { key: 'npc_innkeeper2', person: true };
-    if (id.includes('child')) return { type: 'child' };
-    if (id.includes('woman') || id.includes('girl')) return { type: 'woman' };
-    if (id.includes('man') || id.includes('sailor') || id.includes('fisher') || id.includes('diver')) return { type: 'man' };
-    // 碑文・扉・障壁・マーカー等の非人物オブジェクト → 非表示。
-    if (id.includes('inscription') || id.includes('_marker') || id.includes('_door') || id.includes('_gate') || id.includes('throne_distant') || id.includes('_barrier') || id.includes('_seal') || id.includes('_spring')) {
-      return { key: 'invisible' };
-    }
-    return { type: 'town' };
+  // NPCのidから見た目を決める。ロジックはsrc/data/npcVisual.tsに純粋関数として
+  // 切り出し済み(テスト可能)。Phaserのthis.textures.existsだけここで注入する。
+  private resolveNpcVisual(npc: TownNpc): NpcVisual {
+    return resolveNpcVisual(npc.id, (key) => this.textures.exists(key));
   }
 
   // 撃破済みボスNPCの識別キー(マップID+座標)。旧版はpartyData.flags経由で

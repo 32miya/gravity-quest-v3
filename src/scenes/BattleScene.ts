@@ -12,6 +12,7 @@ import { handleBossVictorySQ } from '../data/substories';
 import { goldRewardMultiplier } from '../data/economy';
 import { decideAutoAction, STRATEGY_NAMES, STRATEGY_ORDER } from '../battle/autoBattle';
 import type { AutoStrategy } from '../battle/autoBattle';
+import { decideEnemyAction, enemyActionCount } from '../battle/enemyAI';
 import { AudioManager, spellCastSeKey } from '../audio/AudioManager';
 import { resolveBattleBgKey } from '../data/battleBackgrounds';
 import { isMonsterTargetedSpell, playSpellEffect } from '../battle/spellEffects';
@@ -1048,14 +1049,8 @@ export class BattleScene extends Phaser.Scene {
       this.updateHpDisplay();
     }
 
-    // 行動回数を特性から決定する(three_actions=3、two_actions/high_speed=2、既定1)。
-    const traits = enemy.def.traits ?? [];
-    const actionCount = traits.includes('three_actions')
-      ? 3
-      : traits.includes('two_actions') || traits.includes('high_speed')
-        ? 2
-        : 1;
-    this.executeEnemyAction(enemy, actionCount, 0);
+    // 行動回数を特性から決定する(src/battle/enemyAI.ts参照)。
+    this.executeEnemyAction(enemy, enemyActionCount(enemy.def), 0);
   }
 
   // 敵1体の1アクションを実行し、残り回数があれば連続して行動する。
@@ -1072,42 +1067,40 @@ export class BattleScene extends Phaser.Scene {
     }
 
     const next = () => this.executeEnemyAction(enemy, actionCount, actionIndex + 1);
-    const traits = enemy.def.traits ?? [];
     const alive = this.party.filter((m) => m.hp > 0);
     const target = alive[Math.floor(Math.random() * alive.length)];
     const atkMod = enemy.tmpAtk > 0 ? 1.5 : enemy.tmpAtk < 0 ? 0.5 : 1;
 
-    // パニック/幻惑(tmpBlind)状態だと5割の確率で攻撃が外れる。
-    if (enemy.tmpBlind > 0 && Math.random() < 0.5) {
+    // 行動の種類を決定(確率判定はsrc/battle/enemyAI.tsに集約)。
+    const kind = decideEnemyAction({
+      traits: enemy.def.traits ?? [],
+      tmpBlind: enemy.tmpBlind,
+      targetPoisoned: !!target.isPoisoned,
+      targetEquipment: target.equipment,
+    });
+
+    if (kind === 'blind_miss') {
       this.log(`${enemy.displayName}の こうげき！\nしかし まぼろしに つつまれて こうげきが あたらない！`);
       this.time.delayedCall(700, next);
       return;
     }
-
-    // ── 特殊行動の抽選 ──
-    // ultimate_attack(最終ボス): 25%で全体即死級の大技。
-    if (traits.includes('ultimate_attack') && Math.random() < 0.25) {
+    if (kind === 'ultimate') {
       this.enemyUltimateAttack(enemy, next);
       return;
     }
-    // breath(ブレス): 30%で全体攻撃。
-    if (traits.includes('breath') && Math.random() < 0.3) {
+    if (kind === 'breath') {
       this.enemyBreathAttack(enemy, next);
       return;
     }
-    // magic_attack(攻撃呪文): 35%で単体に魔法ダメージ(防御無視気味)。
-    if (traits.includes('magic_attack') && Math.random() < 0.35) {
+    if (kind === 'magic') {
       this.enemyMagicAttack(enemy, target, next);
       return;
     }
-    // dark_attack(暗黒攻撃): 30%で単体大ダメージ+封印付与。
-    if (traits.includes('dark_attack') && Math.random() < 0.3) {
+    if (kind === 'dark') {
       this.enemyDarkAttack(enemy, target, next);
       return;
     }
-    // status_attack(状態異常攻撃): 40%で毒付与。
-    const statusChance = 0.4 * statusResistMultiplier(target.equipment);
-    if (traits.includes('status_attack') && !target.isPoisoned && Math.random() < statusChance) {
+    if (kind === 'status') {
       const result = calculateMonsterAttack(enemy.def, target, atkMod);
       target.hp = Math.max(0, target.hp - result.value);
       target.isPoisoned = true;
