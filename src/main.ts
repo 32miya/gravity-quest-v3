@@ -13,7 +13,7 @@ import { AudioManager } from './audio/AudioManager';
 // レイアウト座標系の作り直しが必要でレイアウト崩壊リスクが高いため見送り、
 // 代わりにantialias/roundPixelsで拡大時の描画品質を確保する。UIフォントは
 // 可読性のため大きめに設定済み(2026-12-14、iPhone表示検査)。
-new Phaser.Game({
+const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'app',
   width: 480,
@@ -33,6 +33,13 @@ new Phaser.Game({
   },
   scene: [BootScene, TitleScene, FieldScene, BattleScene],
 });
+
+// 開発時のみ、E2E/手動デバッグ用にgameインスタンスをwindowへ露出する
+// (戦闘レイアウト確認等でシーンを直接起動できるようにする)。
+// 本番ビルド(import.meta.env.DEV===false)では露出しない。
+if (import.meta.env.DEV) {
+  (window as unknown as { __GAME__?: Phaser.Game }).__GAME__ = game;
+}
 
 // ブラウザの自動再生ポリシーにより、ユーザー操作があるまでWebAudioの
 // AudioContextはsuspended(停止)状態で、そのままではBGM/SEが一切鳴らない。

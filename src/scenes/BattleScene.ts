@@ -545,12 +545,14 @@ export class BattleScene extends Phaser.Scene {
 
   // ── メインコマンド ──────────────────────────────────────────────
   private showMainMenu(actor: PartyMember): void {
+    // ドラクエ4に倣い「たたかう」を先頭にし、初期カーソルをそこに置く
+    // (攻撃が最も使う行動のため)。さくせん(オート)・ぜんりょく・にげるは後方。
     this.setMenu([
-      { label: 'さくせん', action: () => this.showStrategyMenu(actor) },
       { label: 'たたかう', action: () => this.commandAttack(actor) },
       { label: 'まほう', action: () => this.showSpellMenu(actor) },
       { label: 'どうぐ', action: () => this.showItemMenu(actor) },
       { label: 'ぜんりょく', disabled: this.zenryokuUsed.has(actor), action: () => this.commandZenryoku(actor) },
+      { label: 'さくせん', action: () => this.showStrategyMenu(actor) },
       { label: 'にげる', action: () => this.commandFlee() },
     ]);
   }
