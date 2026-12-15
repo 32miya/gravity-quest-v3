@@ -110,6 +110,28 @@ class AudioManagerImpl {
     }
   }
 
+  // ブラウザの自動再生ポリシーで停止(suspended)しているWebAudioのContextを
+  // 再開し、Phaserのサウンドロックを解除する。さらに、ロック中にplayBgm()が
+  // 呼ばれて実際には鳴っていなかったBGMを再生し直す(タイトルBGM等は最初の
+  // ユーザー操作より前にplay()されるため、アンロックしただけでは鳴らないため)。
+  // main.tsが最初のユーザー操作(pointerdown/touchstart/keydown/click)で呼ぶ。
+  unlockAndResumeBgm(): void {
+    const sm = this.soundManager as (Phaser.Sound.BaseSoundManager & {
+      context?: AudioContext;
+      unlock?: () => void;
+    }) | null;
+    if (!sm) return;
+    if (sm.context && sm.context.state === 'suspended') {
+      void sm.context.resume();
+    }
+    if (typeof sm.unlock === 'function') sm.unlock();
+    // ロック中にplay()したが鳴っていないBGMを再生し直す。
+    const bgm = this.currentBgm;
+    if (bgm && !bgm.isPlaying) {
+      bgm.play({ loop: true, volume: 0.4 });
+    }
+  }
+
   setMasterVolume(volume: number): void {
     this.masterVolume = volume;
     if (this.soundManager) this.soundManager.volume = volume;
@@ -133,8 +155,16 @@ class AudioManagerImpl {
     Object.entries(SE_FILES).forEach(([key, file]) => scene.load.audio('se_' + key, assetUrl(`assets/audio/${file}`)));
   }
 
+  // 再生の直前にContextがsuspendedなら念のためresumeを試みる
+  // (初回アンロック後は常にrunningなので実質何もしないが、保険)。
+  private ensureContextRunning(scene: Phaser.Scene): void {
+    const sm = scene.sound as Phaser.Sound.BaseSoundManager & { context?: AudioContext };
+    if (sm.context && sm.context.state === 'suspended') void sm.context.resume();
+  }
+
   playSe(scene: Phaser.Scene, key: string): void {
     if (!scene.cache.audio.exists('se_' + key)) return;
+    this.ensureContextRunning(scene);
     scene.sound.play('se_' + key, { volume: 0.7 });
   }
 
@@ -187,6 +217,7 @@ class AudioManagerImpl {
   }
 
   private reallyPlay(scene: Phaser.Scene, key: string, soundKey: string): void {
+    this.ensureContextRunning(scene);
     this.currentBgm?.stop();
     this.currentBgmKey = key;
     this.currentBgm = scene.sound.add(soundKey, { loop: true, volume: 0.4 });

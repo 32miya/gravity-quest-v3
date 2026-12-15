@@ -5,6 +5,7 @@ import { FieldScene } from './scenes/FieldScene';
 import { BattleScene } from './scenes/BattleScene';
 import { initVirtualGamepad } from './ui/gamepad';
 import { initVolumeControl } from './ui/volumeControl';
+import { AudioManager } from './audio/AudioManager';
 
 // ゲームの論理サイズは480x720。Phaser.Scale.FITがCSS表示サイズを画面に合わせる
 // (全iPhoneサイズでキャンバスと仮想コントローラーが重複せず収まることを確認済み)。
@@ -12,7 +13,7 @@ import { initVolumeControl } from './ui/volumeControl';
 // レイアウト座標系の作り直しが必要でレイアウト崩壊リスクが高いため見送り、
 // 代わりにantialias/roundPixelsで拡大時の描画品質を確保する。UIフォントは
 // 可読性のため大きめに設定済み(2026-12-14、iPhone表示検査)。
-const game = new Phaser.Game({
+new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'app',
   width: 480,
@@ -37,20 +38,13 @@ const game = new Phaser.Game({
 // AudioContextはsuspended(停止)状態で、そのままではBGM/SEが一切鳴らない。
 // Phaser標準のアンロックは、タッチが仮想コントローラー等のcanvas外HTML要素で
 // 発生する環境(特にiOS Safari)では効かないことがあるため、最初のユーザー操作で
-// 明示的にAudioContextをresume + Phaserのsound.unlock()を呼ぶ。
+// 明示的にContextをresume + Phaserのsound.unlock() + 中断中BGMの再生を行う
+// (AudioManager.unlockAndResumeBgm。タイトルBGMは最初の操作より前にplay()
+//  されるため、アンロックだけでは鳴らず再生し直しが要る)。
 // {once:true}で登録すると、アンロックが必要になる前の操作で自己消滅して以降
-// 鳴らなくなる不具合(旧版v2の教訓)があるため、onceにせず毎回軽く試みる
-// (既にrunningなら何もしない)。
-const resumeAudio = (): void => {
-  const sm = game.sound as Phaser.Sound.BaseSoundManager & {
-    context?: AudioContext;
-    unlock?: () => void;
-  };
-  if (sm.context && sm.context.state === 'suspended') {
-    void sm.context.resume();
-  }
-  if (typeof sm.unlock === 'function') sm.unlock();
-};
+// 鳴らなくなる不具合(旧版v2の教訓)があるため、onceにせず毎回軽く試みる。
+// (AudioManagerが内部にsoundManager参照を持つためgameインスタンスは参照不要。)
+const resumeAudio = (): void => AudioManager.unlockAndResumeBgm();
 (['pointerdown', 'touchstart', 'keydown', 'click'] as const).forEach((ev) =>
   window.addEventListener(ev, resumeAudio)
 );
