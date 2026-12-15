@@ -11,7 +11,7 @@ const BATTLE_SRC = readFileSync(
 
 describe('戦闘コマンドの並び順(DQ4風)', () => {
   it('showMainMenuで「たたかう」が「さくせん」より先に来る', () => {
-    const m = BATTLE_SRC.match(/showMainMenu[\s\S]*?setMenu\(\[([\s\S]*?)\]\);/);
+    const m = BATTLE_SRC.match(/showMainMenu[\s\S]*?pushMenu\(\s*\[([\s\S]*?)\],/);
     expect(m).not.toBeNull();
     const body = m![1];
     const idxAttack = body.indexOf("'たたかう'");
@@ -22,16 +22,49 @@ describe('戦闘コマンドの並び順(DQ4風)', () => {
   });
 
   it('コマンドの先頭が「たたかう」(初期カーソルが攻撃)', () => {
-    const m = BATTLE_SRC.match(/showMainMenu[\s\S]*?setMenu\(\[\s*\{\s*label:\s*'([^']+)'/);
+    const m = BATTLE_SRC.match(/showMainMenu[\s\S]*?pushMenu\(\s*\[\s*\{\s*label:\s*'([^']+)'/);
     expect(m).not.toBeNull();
     expect(m![1]).toBe('たたかう');
   });
 
   it('全6コマンドが揃っている', () => {
-    const m = BATTLE_SRC.match(/showMainMenu[\s\S]*?setMenu\(\[([\s\S]*?)\]\);/);
+    const m = BATTLE_SRC.match(/showMainMenu[\s\S]*?pushMenu\(\s*\[([\s\S]*?)\],/);
     const body = m![1];
     for (const cmd of ['たたかう', 'まほう', 'どうぐ', 'ぜんりょく', 'さくせん', 'にげる']) {
       expect(body, `${cmd}コマンド`).toContain(`'${cmd}'`);
     }
+  });
+});
+
+describe('ドラクエ4風の重なるメニューウィンドウ', () => {
+  it('メニューはスタック(menuStack)で管理される', () => {
+    expect(BATTLE_SRC).toContain('private menuStack: MenuWindow[]');
+    expect(BATTLE_SRC).toMatch(/pushMenu\(/);
+    expect(BATTLE_SRC).toMatch(/popMenu\(\)/);
+  });
+
+  it('コマンドはroot(スタックリセット)で開く', () => {
+    expect(BATTLE_SRC).toMatch(/showMainMenu[\s\S]*?pushMenu\([\s\S]*?\],\s*true\s*\)/);
+  });
+
+  it('まほう/どうぐ/さくせんは親の上に重ねて開く(pushMenu)', () => {
+    for (const fn of ['showSpellMenu', 'showItemMenu', 'showStrategyMenu']) {
+      const m = BATTLE_SRC.match(new RegExp(`${fn}[\\s\\S]*?this\\.pushMenu\\(`));
+      expect(m, `${fn}がpushMenuを使う`).not.toBeNull();
+    }
+  });
+
+  it('サブメニューの「もどる」はpopMenuで親に戻る', () => {
+    // showSpellMenu/showItemMenu/showStrategyMenu に もどる→popMenu がある。
+    expect(BATTLE_SRC).toMatch(/label: 'もどる', action: \(\) => this\.popMenu\(\)/);
+  });
+
+  it('階層ごとに位置をずらして重なりを表現する', () => {
+    expect(BATTLE_SRC).toMatch(/offsetX = depth \*/);
+    expect(BATTLE_SRC).toMatch(/offsetY = depth \*/);
+  });
+
+  it('B(ESC)はサブメニューがあればキャンセルして親に戻る', () => {
+    expect(BATTLE_SRC).toMatch(/menuStack\.length > 1[\s\S]*?this\.cancelMenu\(\)/);
   });
 });

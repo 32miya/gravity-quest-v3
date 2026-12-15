@@ -24,6 +24,15 @@ interface MenuOption {
   action: () => void;
 }
 
+// ドラクエ4風に、サブメニュー(まほう/どうぐ/対象選択)を親コマンドウィンドウの
+// 上に重ねて開くための1枚のメニューウィンドウ。menuStackで階層管理する。
+interface MenuWindow {
+  options: MenuOption[];
+  cursorIndex: number;
+  bg: Phaser.GameObjects.Rectangle;
+  texts: Phaser.GameObjects.Text[];
+}
+
 // 旧版のexecuteBattle()内、複数体の敵が同時に出現するランダムエンカウント
 // (index.html 16298〜16352行、maxEnemies/letter付き同名個体等)を移植した
 // 敵1体分の状態。ボス/ストーリー戦は常にthis.enemies.length===1で扱われる。
@@ -73,9 +82,9 @@ export class BattleScene extends Phaser.Scene {
   private messageAreaW = 0;
   private messageAreaBottom = 0;
   private partyCardTexts: Phaser.GameObjects.Text[] = [];
-  private menuTexts: Phaser.GameObjects.Text[] = [];
-  private menuOptions: MenuOption[] = [];
-  private cursorIndex = 0;
+  // メニューウィンドウのスタック。末尾がアクティブ(カーソル操作対象)。
+  // サブメニューを push で親の上に重ね、もどる/B で pop して戻る(DQ4風)。
+  private menuStack: MenuWindow[] = [];
   private busy = false;
   private autoStrategy: AutoStrategy | null = null;
 
@@ -152,7 +161,6 @@ export class BattleScene extends Phaser.Scene {
     this.rewardSpellName = data.rewardSpellName;
     this.rewardSpellJob = data.rewardSpellJob;
     this.busy = false;
-    this.cursorIndex = 0;
     this.turnIndex = 0;
     this.turnOrder = [];
     this.enemyTurnOrder = [];
@@ -260,6 +268,13 @@ export class BattleScene extends Phaser.Scene {
       // 旧版の「Bボタンでさくせんを解除」を移植。次の行動決定タイミングから
       // 手動選択に戻る(進行中の行動そのものは中断しない)。
       keyboard.on('keydown-ESC', () => {
+        // B(キャンセル)はまずサブメニューを閉じて親に戻る(DQ4風)。
+        // サブメニューが無い(コマンドのみ or メニュー非表示)ときのみ、
+        // さくせん(オート戦闘)の解除に使う。
+        if (this.menuStack.length > 1) {
+          this.cancelMenu();
+          return;
+        }
         if (this.autoStrategy) {
           this.autoStrategy = null;
           this.log('さくせんを かいじょした！');
@@ -457,69 +472,109 @@ export class BattleScene extends Phaser.Scene {
     else this.useItem(actor, action.itemIndex);
   }
 
-  // ── メニュー表示(共通) ──────────────────────────────────────────
-  private menuBackground?: Phaser.GameObjects.Rectangle;
+  // ── メニュー表示(ドラクエ4風の重なるウィンドウ) ──────────────────
+  // アクティブ(カーソル操作対象)のウィンドウ = スタックの末尾。
+  private get activeMenu(): MenuWindow | undefined {
+    return this.menuStack[this.menuStack.length - 1];
+  }
 
-  private setMenu(options: MenuOption[]): void {
-    this.menuOptions = options;
-    this.cursorIndex = 0;
-    this.menuTexts.forEach((t) => t.destroy());
-    this.menuBackground?.destroy();
+  // 新しいメニューウィンドウを開く。root=trueならスタックをクリアして
+  // 最下層(コマンドウィンドウ)として開き、falseなら親の上に重ねて開く。
+  // 重ねる際は階層ごとに少し左上へずらし、背後に親が覗く「重なり」を表現する。
+  private pushMenu(options: MenuOption[], root = false): void {
+    if (root) this.clearMenu();
     const { width, height } = this.scale;
     const margin = BattleScene.MARGIN;
     const cmdW = BattleScene.CMD_W;
-    const cmdX = width - margin - cmdW;
     const itemH = 24;
-    // 旧版の#cmd-window.battle-cmd(bottom:14,right:14,width:150px,
-    // background:rgba(0,0,0,0.85))を移植。メッセージ窓と同じ帯の右側に
-    // 縦並びのコマンド一覧を表示する(項目数が多い「どうぐ」等は上へ伸びる)。
+    const depth = this.menuStack.length;
     const boxH = Phaser.Math.Clamp(
       options.length * itemH + 16,
       BattleScene.BOTTOM_BAND_H - 16,
       height - BattleScene.TOP_BAR_H - margin * 2
     );
-    const bandBottom = height - margin;
+    // 階層ごとに左へ40px・上へ18pxずらして重ね、背後の親ウィンドウの右下が
+    // はっきり覗くようにする(DQ4の重なるウィンドウの見た目)。
+    const offsetX = depth * 40;
+    const offsetY = depth * 18;
+    const cmdX = width - margin - cmdW - offsetX;
+    const bandBottom = height - margin - offsetY;
     const boxTop = bandBottom - boxH;
-    this.menuBackground = this.add
-      .rectangle(cmdX + cmdW / 2, boxTop + boxH / 2, cmdW, boxH, 0x000000, 0.85)
-      .setStrokeStyle(1, 0xffffff, 0.6);
-    this.menuTexts = options.map((opt, i) =>
-      this.add.text(cmdX + 10, boxTop + 10 + i * itemH, '', { fontSize: '15px', color: opt.disabled ? '#777777' : '#ffffff' })
+    // 手前のウィンドウほど高いdepthで前面に出す(背景・テキストを2つずつ確保)。
+    const z = 300 + depth * 2;
+    const bg = this.add
+      .rectangle(cmdX + cmdW / 2, boxTop + boxH / 2, cmdW, boxH, 0x000000, 0.9)
+      .setStrokeStyle(1, 0xffffff, 0.7)
+      .setDepth(z);
+    const texts = options.map((opt, i) =>
+      this.add
+        .text(cmdX + 10, boxTop + 10 + i * itemH, '', { fontSize: '15px', color: opt.disabled ? '#777777' : '#ffffff' })
+        .setDepth(z + 1)
     );
-    this.updateMenuCursor();
+    this.menuStack.push({ options, cursorIndex: 0, bg, texts });
+    this.renderMenuCursors();
   }
 
-  private updateMenuCursor(): void {
-    this.menuTexts.forEach((text, i) => {
-      const opt = this.menuOptions[i];
-      const isCursor = i === this.cursorIndex;
-      text.setColor(opt.disabled ? '#777777' : isCursor ? '#ffe080' : '#ffffff');
-      text.setText((isCursor ? '▶ ' : '　') + opt.label);
+  // 手前のウィンドウを1枚閉じて親に戻る(もどる/Bキー)。
+  private popMenu(): void {
+    const top = this.menuStack.pop();
+    if (top) {
+      top.bg.destroy();
+      top.texts.forEach((t) => t.destroy());
+    }
+    this.renderMenuCursors();
+  }
+
+  // 全ウィンドウのカーソル表示を更新する。アクティブ(末尾)のみ▶を明るく、
+  // 背後のウィンドウはカーソルを消して薄く表示し、重なりを分かりやすくする。
+  private renderMenuCursors(): void {
+    this.menuStack.forEach((win, wi) => {
+      const isActive = wi === this.menuStack.length - 1;
+      win.bg.setFillStyle(0x000000, isActive ? 0.9 : 0.78);
+      win.texts.forEach((text, i) => {
+        const opt = win.options[i];
+        const isCursor = isActive && i === win.cursorIndex;
+        const color = opt.disabled ? '#777777' : isCursor ? '#ffe080' : isActive ? '#ffffff' : '#9a9a9a';
+        text.setColor(color);
+        text.setText((isCursor ? '▶ ' : '　') + opt.label);
+      });
     });
   }
 
   private moveCursor(delta: number): void {
-    if (this.busy || this.menuOptions.length === 0) return;
-    const n = this.menuOptions.length;
-    this.cursorIndex = (this.cursorIndex + delta + n) % n;
-    this.updateMenuCursor();
+    const menu = this.activeMenu;
+    if (this.busy || !menu || menu.options.length === 0) return;
+    const n = menu.options.length;
+    menu.cursorIndex = (menu.cursorIndex + delta + n) % n;
+    this.renderMenuCursors();
     AudioManager.playSe(this, 'cursor');
   }
 
   private confirmMenu(): void {
-    if (this.busy || this.menuOptions.length === 0) return;
-    const opt = this.menuOptions[this.cursorIndex];
+    const menu = this.activeMenu;
+    if (this.busy || !menu || menu.options.length === 0) return;
+    const opt = menu.options[menu.cursorIndex];
     if (opt.disabled) return;
     AudioManager.playSe(this, 'decision');
     opt.action();
   }
 
+  // B(キャンセル)で手前のサブメニューを閉じて親に戻る。
+  // 最下層(コマンドウィンドウ)ではキャンセルできない(行動は必須)。
+  private cancelMenu(): void {
+    if (this.busy) return;
+    if (this.menuStack.length > 1) {
+      AudioManager.playSe(this, 'cancel');
+      this.popMenu();
+    }
+  }
+
   private clearMenu(): void {
-    this.menuTexts.forEach((t) => t.destroy());
-    this.menuTexts = [];
-    this.menuOptions = [];
-    this.menuBackground?.destroy();
-    this.menuBackground = undefined;
+    this.menuStack.forEach((win) => {
+      win.bg.destroy();
+      win.texts.forEach((t) => t.destroy());
+    });
+    this.menuStack = [];
   }
 
   // 複数体が生存している場合のみ、旧版の「どの敵を狙う？」相当の対象選択を挟む。
@@ -532,7 +587,8 @@ export class BattleScene extends Phaser.Scene {
       onChosen(target);
       return;
     }
-    this.setMenu(
+    // 対象選択ウィンドウを(まほう/たたかうの)上に重ねて開く。
+    this.pushMenu(
       alive.map((enemy) => ({
         label: enemy.displayName,
         action: () => {
@@ -547,14 +603,18 @@ export class BattleScene extends Phaser.Scene {
   private showMainMenu(actor: PartyMember): void {
     // ドラクエ4に倣い「たたかう」を先頭にし、初期カーソルをそこに置く
     // (攻撃が最も使う行動のため)。さくせん(オート)・ぜんりょく・にげるは後方。
-    this.setMenu([
-      { label: 'たたかう', action: () => this.commandAttack(actor) },
-      { label: 'まほう', action: () => this.showSpellMenu(actor) },
-      { label: 'どうぐ', action: () => this.showItemMenu(actor) },
-      { label: 'ぜんりょく', disabled: this.zenryokuUsed.has(actor), action: () => this.commandZenryoku(actor) },
-      { label: 'さくせん', action: () => this.showStrategyMenu(actor) },
-      { label: 'にげる', action: () => this.commandFlee() },
-    ]);
+    // root=trueで最下層のコマンドウィンドウとして開く(スタックをリセット)。
+    this.pushMenu(
+      [
+        { label: 'たたかう', action: () => this.commandAttack(actor) },
+        { label: 'まほう', action: () => this.showSpellMenu(actor) },
+        { label: 'どうぐ', action: () => this.showItemMenu(actor) },
+        { label: 'ぜんりょく', disabled: this.zenryokuUsed.has(actor), action: () => this.commandZenryoku(actor) },
+        { label: 'さくせん', action: () => this.showStrategyMenu(actor) },
+        { label: 'にげる', action: () => this.commandFlee() },
+      ],
+      true
+    );
   }
 
   // 旧版の「ぜんりょく」コマンド(全職業共通、1戦闘につき1回)を移植。
@@ -585,8 +645,9 @@ export class BattleScene extends Phaser.Scene {
 
   // 旧版の「さくせん」コマンド(4つの戦略から選ぶとその後は全員がオートで戦う)を移植。
   private showStrategyMenu(actor: PartyMember): void {
-    this.setMenu(
-      STRATEGY_ORDER.map((key) => ({
+    // さくせんウィンドウをコマンドの上に重ねて開く。
+    this.pushMenu([
+      ...STRATEGY_ORDER.map((key) => ({
         label: STRATEGY_NAMES[key],
         action: () => {
           this.clearMenu();
@@ -594,8 +655,9 @@ export class BattleScene extends Phaser.Scene {
           this.log(`さくせんを 「${STRATEGY_NAMES[key]}」に せっていした！\nなかま ぜんいんが オートで たたかう！\n（ESCキーで このターンの あと かいじょできる）`);
           this.time.delayedCall(1200, () => this.executeAutoAction(actor));
         },
-      }))
-    );
+      })),
+      { label: 'もどる', action: () => this.popMenu() },
+    ]);
   }
 
   private showSpellMenu(actor: PartyMember): void {
@@ -603,7 +665,7 @@ export class BattleScene extends Phaser.Scene {
     const usable = actor.spells.filter((id) => SPELLS[id] && SPELLS[id].type !== 'field');
     if (usable.length === 0) {
       this.log(`${actor.name}は つかえる 呪文が ない！`);
-      this.time.delayedCall(700, () => this.showMainMenu(actor));
+      this.time.delayedCall(700, () => this.renderMenuCursors());
       return;
     }
     const options: MenuOption[] = usable.map((id) => {
@@ -616,22 +678,23 @@ export class BattleScene extends Phaser.Scene {
         action: () => this.castSpell(actor, spell.id),
       };
     });
-    options.push({ label: 'もどる', action: () => this.showMainMenu(actor) });
-    this.setMenu(options);
+    // 「もどる」でこの呪文ウィンドウを閉じてコマンドに戻る(DQ4風)。
+    options.push({ label: 'もどる', action: () => this.popMenu() });
+    this.pushMenu(options);
   }
 
   private showItemMenu(actor: PartyMember): void {
     if (actor.inventory.length === 0) {
       this.log(`${actor.name}は どうぐを 持っていない！`);
-      this.time.delayedCall(700, () => this.showMainMenu(actor));
+      this.time.delayedCall(700, () => this.renderMenuCursors());
       return;
     }
     const options: MenuOption[] = actor.inventory.map((itemId, idx) => {
       const item = ITEMS[itemId];
       return { label: item ? item.name : itemId, action: () => this.useItem(actor, idx) };
     });
-    options.push({ label: 'もどる', action: () => this.showMainMenu(actor) });
-    this.setMenu(options);
+    options.push({ label: 'もどる', action: () => this.popMenu() });
+    this.pushMenu(options);
   }
 
   // ── 行動実行 ──────────────────────────────────────────────────
@@ -1270,7 +1333,7 @@ export class BattleScene extends Phaser.Scene {
     // 右のコマンド窓の分まで横幅を広げてメッセージを見やすくする。
     const { width } = this.scale;
     const margin = BattleScene.MARGIN;
-    const w = this.menuTexts.length === 0
+    const w = this.menuStack.length === 0
       ? width - margin * 2
       : this.messageAreaW;
     this.messageBg.setSize(w, fixedH);
