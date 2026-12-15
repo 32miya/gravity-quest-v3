@@ -90,9 +90,12 @@ export class FieldScene extends Phaser.Scene {
   private pendingPrologue = false;
   private narrationImage?: Phaser.GameObjects.Image;
   private narrationText?: Phaser.GameObjects.Text;
+  private narrationArrow?: Phaser.GameObjects.Text;
   private narrationPages: string[] = [];
   private narrationPageIndex = 0;
   private narrationOnComplete?: () => void;
+  // フェード演出中(ページ切り替えのアニメーション中)はtrue。二重送りを防ぐ。
+  private narrationBusy = false;
 
   constructor() {
     super('Field');
@@ -117,9 +120,11 @@ export class FieldScene extends Phaser.Scene {
     this.pendingPrologue = !!data.showPrologue;
     this.narrationImage = undefined;
     this.narrationText = undefined;
+    this.narrationArrow = undefined;
     this.narrationPages = [];
     this.narrationPageIndex = 0;
     this.narrationOnComplete = undefined;
+    this.narrationBusy = false;
     this.activeNpc = undefined;
     this.activeNpcMessages = [];
     this.activeMessagePage = 0;
@@ -292,17 +297,25 @@ export class FieldScene extends Phaser.Scene {
   // beginNarration()〜endNarration())を移植したもの。
   private showPrologue(): void {
     const heroName = GameState.instance.party[0]?.name ?? 'ゆうしゃ';
+    // 1ページあたり4〜6行程度に収め、巻物の中央にバランスよく表示されるよう
+    // 長文のページは分割している(フェード演出で1ページずつ浮き出て消える)。
     const pages = [
       '────── エニシア王国 ──────',
-      'ボルド王の 治める この国は、高い 城壁と 閉ざされた 国境に 守られ、平穏だった。\n誰も 争いを 望まなかった。\nただ……ひとつだけ 誰も 口に しない ことが あった。',
-      '国境の 外へ 出た 者は、二度と 戻らない。\n何百年も 前、世界は 一つに 繋がっていたと いう。\nだが 大いなる「分断」が 世界を 引き裂いて 以来\n隣国は 敵、外は 死の 世界だと 教えられてきた。',
-      `${heroName}は 国境の 見張り台の そばで 育った 若者だった。\n旅立ちの 前夜……\n幼い頃から 世話に なった 老いた 門番が 小声で 囁いた。\n「……本当は 見た ことが あるんじゃ。\n壁の 向こうにも、同じように 笑う 人々が いるのを」`,
-      '「いつか この目で 確かめる。\n────── 壁の 向こうに 何が あるのかを。」',
-      '（──争いは、いつも「向こう」から 来ると 教えられて 育った。\nけれど、老いた 門番の 囁きだけが\nずっと 胸の 奥に 引っかかっていた。\nなら、恐れるべきは 向こう側じゃない。\n恐れるべきは、確かめもせずに 心を 閉ざす、\nこちら側の 弱さだ──）',
-      '（怖くないと 言えば 嘘になる。\nそれでも──たとえ 幾度 拒まれても、笑われても、傷ついても。\nわたしは、人は 再び 手を 取り合えると、\n信じ続けると 決めた。\nそれが、この 旅で わたしが 持って行ける、\nたったひとつの 武器だから。）',
-      `エニシアの 城下町に 戻った ${heroName}。\nボルド王が「境界の 使者」を 選ぶという 知らせが 届いた……`,
-      'まずは この 城下町の 城へ 向かい、\nボルド王に 会おう。\n（メニューの「ちず」で いつでも 現在地を 確認できる）',
-      `────── だが この旅の 果てに\n${heroName}を 待つのは\n世界を もう一度 繋ぎ直す、長い 長い 道のりだった ──────`,
+      'ボルド王の 治める この国は、\n高い 城壁と 閉ざされた 国境に\n守られ、平穏だった。\n誰も 争いを 望まなかった。',
+      'ただ……ひとつだけ\n誰も 口に しない ことが あった。',
+      '国境の 外へ 出た 者は、\n二度と 戻らない。\n何百年も 前、世界は\n一つに 繋がっていたと いう。',
+      'だが 大いなる「分断」が\n世界を 引き裂いて 以来、\n隣国は 敵、外は 死の 世界だと\n教えられてきた。',
+      `${heroName}は 国境の\n見張り台の そばで 育った\n若者だった。`,
+      '旅立ちの 前夜……\n幼い頃から 世話に なった\n老いた 門番が 小声で 囁いた。',
+      '「……本当は 見た ことが あるんじゃ。\n壁の 向こうにも、\n同じように 笑う 人々が いるのを」',
+      '「いつか この目で 確かめる。\n────── 壁の 向こうに\n何が あるのかを。」',
+      '（──争いは、いつも「向こう」から\n来ると 教えられて 育った。\nけれど、老いた 門番の 囁きだけが\nずっと 胸の 奥に 引っかかっていた。）',
+      '（なら、恐れるべきは 向こう側じゃない。\n恐れるべきは、確かめもせずに\n心を 閉ざす、\nこちら側の 弱さだ──）',
+      '（怖くないと 言えば 嘘になる。\nそれでも──たとえ 幾度 拒まれても、\n笑われても、傷ついても。）',
+      '（わたしは、人は 再び\n手を 取り合えると、信じ続けると 決めた。\nそれが この 旅で 持って行ける、\nたったひとつの 武器だから。）',
+      `エニシアの 城下町に 戻った ${heroName}。\nボルド王が「境界の 使者」を\n選ぶという 知らせが 届いた……`,
+      'まずは この 城下町の 城へ 向かい、\nボルド王に 会おう。\n（メニューの「ちず」で\nいつでも 現在地を 確認できる）',
+      `────── だが この旅の 果てに\n${heroName}を 待つのは\n世界を もう一度 繋ぎ直す、\n長い 長い 道のりだった ──────`,
     ];
     this.showChapterTitle('プロローグ', 'エニシア王国', () => this.showNarration(pages, () => {}));
   }
@@ -354,6 +367,7 @@ export class FieldScene extends Phaser.Scene {
     this.narrationPages = pages;
     this.narrationPageIndex = 0;
     this.narrationOnComplete = onComplete;
+    this.narrationBusy = false;
     this.narrationImage = this.add
       .image(width / 2, height / 2, 'narration_bg')
       .setScrollFactor(0)
@@ -361,55 +375,101 @@ export class FieldScene extends Phaser.Scene {
       .setAlpha(0);
     const scale = Math.min(width / this.narrationImage.width, height / this.narrationImage.height);
     this.narrationImage.setScale(scale);
-    // テキストは巻物背景の表示領域の「縦中央」に配置する(origin(0.5,0.5))。
-    // 以前は下端84%基準で上に伸ばしていたため、テキストが巻物の下部に偏り
-    // 「下の方にしか表示されない」という指摘の原因になっていた。背景画像の
-    // 実スケール後の高さから中央Yを求め、そこにテキストの中心を合わせる。
+    // 巻物の表示領域(スケール後)の縦中央に本文を、その下に「▼」を配置する。
+    // ▼を本文とは別オブジェクトにすることで、本文の中心が常に巻物中央に固定され、
+    // ページごとの行数に関わらず上下の余白が均等になる(以前は▼を本文に連結して
+    // いたため、本文が上へ押し上げられて中央からずれていた)。
     const bgDisplayH = this.narrationImage.height * scale;
     const bgTop = height / 2 - bgDisplayH / 2;
-    const textCenterY = bgTop + bgDisplayH * 0.5;
+    const textCenterY = bgTop + bgDisplayH * 0.47;
     this.narrationText = this.add
       .text(width / 2, textCenterY, '', {
         fontSize: '18px',
         color: '#3a2a18',
         fontFamily: 'Georgia, serif',
         wordWrap: { width: width * 0.66 },
-        lineSpacing: 10,
+        lineSpacing: 11,
         align: 'center',
       })
       .setOrigin(0.5, 0.5)
       .setScrollFactor(0)
       .setDepth(201)
       .setAlpha(0);
-    this.tweens.add({ targets: [this.narrationImage, this.narrationText], alpha: 1, duration: 800 });
+    this.narrationArrow = this.add
+      .text(width / 2, bgTop + bgDisplayH * 0.74, '▼', {
+        fontSize: '20px',
+        color: '#3a2a18',
+        fontFamily: 'Georgia, serif',
+      })
+      .setOrigin(0.5)
+      .setScrollFactor(0)
+      .setDepth(201)
+      .setAlpha(0);
+    // ▼をゆっくり点滅させて「次へ進める」ことを示す。
+    this.tweens.add({ targets: this.narrationArrow, alpha: { from: 0.25, to: 1 }, duration: 800, yoyo: true, repeat: -1 });
+
+    // 巻物とテキストをフェードインして最初のページを表示。
     this.renderNarrationPage();
+    this.tweens.add({ targets: [this.narrationImage, this.narrationText], alpha: 1, duration: 800 });
   }
 
   private renderNarrationPage(): void {
     if (!this.narrationText) return;
+    this.narrationText.setText(this.narrationPages[this.narrationPageIndex]);
     const hasMore = this.narrationPageIndex < this.narrationPages.length - 1;
-    this.narrationText.setText(this.narrationPages[this.narrationPageIndex] + (hasMore ? '\n\n▼' : ''));
+    this.narrationArrow?.setVisible(hasMore);
   }
 
   private advanceNarration(): void {
+    // フェード演出中(narrationBusy)は入力を無視して二重送りを防ぐ。
+    if (this.narrationBusy) return;
+
     if (this.narrationPageIndex < this.narrationPages.length - 1) {
-      this.narrationPageIndex++;
-      this.renderNarrationPage();
+      // 次ページへ: 現在の本文をフェードアウト → 差し替え → フェードイン
+      // (文章が浮き出て消え、次が浮き出る演出)。
+      this.narrationBusy = true;
+      const txt = this.narrationText;
+      const arrow = this.narrationArrow;
+      this.tweens.add({
+        targets: [txt, arrow],
+        alpha: 0,
+        duration: 350,
+        onComplete: () => {
+          this.narrationPageIndex++;
+          this.renderNarrationPage();
+          this.tweens.add({
+            targets: txt,
+            alpha: 1,
+            duration: 550,
+            onComplete: () => {
+              this.narrationBusy = false;
+            },
+          });
+          // ▼は点滅tween(alpha自動変化)に任せるため、ここではalphaを触らない。
+        },
+      });
       return;
     }
+
+    // 最終ページ: 巻物ごとフェードアウトして終了。
+    this.narrationBusy = true;
     const img = this.narrationImage;
     const txt = this.narrationText;
+    const arrow = this.narrationArrow;
     const cb = this.narrationOnComplete;
     this.narrationImage = undefined;
     this.narrationText = undefined;
+    this.narrationArrow = undefined;
     this.narrationOnComplete = undefined;
     this.tweens.add({
-      targets: [img, txt],
+      targets: [img, txt, arrow],
       alpha: 0,
-      duration: 500,
+      duration: 600,
       onComplete: () => {
         img?.destroy();
         txt?.destroy();
+        arrow?.destroy();
+        this.narrationBusy = false;
         cb?.();
       },
     });
