@@ -153,6 +153,8 @@ export class FieldScene extends Phaser.Scene {
     this.shopTexts = [];
     // リストメニューのスタックをリセット(シーン再利用時の残骸を消す)。
     this.listMenuStack = [];
+    this.statusWindowOpen = false;
+    this.statusWindowObjects = [];
     this.equipMenuOpen = false;
     this.equipStage = 'member';
     this.equipMemberIndex = 0;
@@ -246,43 +248,48 @@ export class FieldScene extends Phaser.Scene {
       keyboard.on(
         'keydown-ENTER',
         () =>
-          this.narrationImage
-            ? this.advanceNarration()
-            : this.worldMapOpen
-              ? this.closeWorldMap()
-              : this.cardHoldOpen
-                ? this.confirmCardHold()
-                : this.listMenuOpen
-                  ? this.confirmListMenu()
-                  : this.inShop
-                    ? this.confirmShopMenu()
-                    : this.equipMenuOpen
-                      ? this.confirmEquipMenu()
-                      : this.interact()
+          this.statusWindowOpen
+            ? this.closeStatusWindow()
+            : this.narrationImage
+              ? this.advanceNarration()
+              : this.worldMapOpen
+                ? this.closeWorldMap()
+                : this.cardHoldOpen
+                  ? this.confirmCardHold()
+                  : this.listMenuOpen
+                    ? this.confirmListMenu()
+                    : this.inShop
+                      ? this.confirmShopMenu()
+                      : this.equipMenuOpen
+                        ? this.confirmEquipMenu()
+                        : this.interact()
       );
       keyboard.on(
         'keydown-SPACE',
         () =>
-          this.narrationImage
-            ? this.advanceNarration()
-            : this.worldMapOpen
-              ? this.closeWorldMap()
-              : this.cardHoldOpen
-                ? this.confirmCardHold()
-                : this.listMenuOpen
-                  ? this.confirmListMenu()
-                  : this.inShop
-                    ? this.confirmShopMenu()
-                    : this.equipMenuOpen
-                      ? this.confirmEquipMenu()
-                      : this.interact()
+          this.statusWindowOpen
+            ? this.closeStatusWindow()
+            : this.narrationImage
+              ? this.advanceNarration()
+              : this.worldMapOpen
+                ? this.closeWorldMap()
+                : this.cardHoldOpen
+                  ? this.confirmCardHold()
+                  : this.listMenuOpen
+                    ? this.confirmListMenu()
+                    : this.inShop
+                      ? this.confirmShopMenu()
+                      : this.equipMenuOpen
+                        ? this.confirmEquipMenu()
+                        : this.interact()
       );
       keyboard.on('keydown-M', () => this.toggleFieldMenu());
       keyboard.on('keydown-ESC', () => {
         // Bボタン(ESC)でキャンセル・戻る。優先度の高い全画面UIから順に閉じ、
         // 最後にリストメニューを1枚閉じて親に戻る(DQ4風。サブメニューを開いて
         // いればその1枚だけ閉じ、コマンドまで戻る)。
-        if (this.worldMapOpen) this.closeWorldMap();
+        if (this.statusWindowOpen) this.closeStatusWindow();
+        else if (this.worldMapOpen) this.closeWorldMap();
         else if (this.equipMenuOpen) this.closeEquipMenu();
         else if (this.listMenuOpen) this.popListMenu();
       });
@@ -838,7 +845,7 @@ export class FieldScene extends Phaser.Scene {
   }
 
   private tryMove(dx: number, dy: number): void {
-    if (this.isMoving || this.messageBox || this.inShop || this.equipMenuOpen || this.listMenuOpen || this.cardHoldOpen || this.worldMapOpen) return;
+    if (this.isMoving || this.messageBox || this.inShop || this.equipMenuOpen || this.listMenuOpen || this.cardHoldOpen || this.worldMapOpen || this.statusWindowOpen) return;
     const state = GameState.instance;
     // 旧版と同じく、壁にぶつかって進めない場合も向きだけは変わる。
     const dir = dy < 0 ? 0 : dx > 0 ? 1 : dy > 0 ? 2 : 3;
@@ -2389,23 +2396,107 @@ export class FieldScene extends Phaser.Scene {
   }
 
   // ── つよさ ────────────────────────────────────────────────────
+  // ── つよさ(ステータス表示) ────────────────────────────────────
+  // ドラクエ4のステータス画面に倣い、画面中央の専用ウィンドウに
+  // ちから/すばやさ/みのまもり・こうげき力/しゅびりょく・経験値・装備を
+  // ラベルと値を揃えて表示する。
+  private statusWindowOpen = false;
+  private statusWindowObjects: Phaser.GameObjects.GameObject[] = [];
+
   private openStatusView(): void {
     const state = GameState.instance;
     this.openListMenu([...state.party.map((m) => m.name), 'やめる'], (idx) => {
       if (idx >= state.party.length) return;
-      const m = state.party[idx];
-      const nextReq = reqExpForLevel(m.level + 1);
-      const eq = (id: string | null) => (id ? ITEMS[id]?.name ?? '？' : 'なし');
-      const lines = [
-        `${m.name}(${m.job}) Lv${m.level}`,
-        `HP ${m.hp}/${m.maxHp}　MP ${m.mp}/${m.maxMp}`,
-        `こうげき力 ${effectiveAtk(m)}　しゅびりょく ${effectiveDef(m)}　すばやさ ${m.spd}`,
-        `つぎのレベルまで ${Math.max(0, nextReq - m.exp)}`,
-        `武器:${eq(m.equipment.weapon)} 防具:${eq(m.equipment.armor)}`,
-        `盾:${eq(m.equipment.shield)} 兜:${eq(m.equipment.helmet)} 装飾品:${eq(m.equipment.accessory)}`,
-      ];
-      this.showPlainMessage([lines.join('\n')], () => this.openStatusView());
+      this.showStatusWindow(state.party[idx]);
     });
+  }
+
+  // DQ4風ステータスウィンドウを画面中央に表示する。
+  private showStatusWindow(m: PartyMember): void {
+    const { width, height } = this.scale;
+    this.statusWindowOpen = true;
+    const eq = (id: string | null) => (id ? ITEMS[id]?.name ?? '？' : 'なし');
+    const nextReq = reqExpForLevel(m.level + 1);
+    const toNext = Math.max(0, nextReq - m.exp);
+
+    // (ラベル, 値) の行。ラベルのみ(見出し)や空行は値を空にする。
+    const rows: [string, string][] = [
+      [`${m.name}`, `Lv ${m.level}`],
+      ['しょくぎょう', m.job],
+      ['', ''],
+      ['ＨＰ', `${m.hp} / ${m.maxHp}`],
+      ['ＭＰ', `${m.mp} / ${m.maxMp}`],
+      ['', ''],
+      ['ちから', `${m.atk}`],
+      ['すばやさ', `${m.spd}`],
+      ['みのまもり', `${m.def}`],
+      ['こうげき力', `${effectiveAtk(m)}`],
+      ['しゅびりょく', `${effectiveDef(m)}`],
+      ['', ''],
+      ['けいけんち', `${m.exp}`],
+      ['つぎのレベルまで', `${toNext}`],
+      ['', ''],
+      ['── そうび ──', ''],
+      ['ぶき', eq(m.equipment.weapon)],
+      ['よろい', eq(m.equipment.armor)],
+      ['たて', eq(m.equipment.shield)],
+      ['かぶと', eq(m.equipment.helmet)],
+      ['そうしょくひん', eq(m.equipment.accessory)],
+    ];
+
+    const lineH = 22;
+    const padTop = 18;
+    const padBottom = 34;
+    const winW = Math.min(width - 32, 400);
+    const winH = padTop + rows.length * lineH + padBottom;
+    const cx = width / 2;
+    const cy = height / 2;
+    const bg = this.add
+      .rectangle(cx, cy, winW, winH, 0x101020, 0.95)
+      .setStrokeStyle(2, 0xffe080, 0.9)
+      .setScrollFactor(0)
+      .setDepth(150);
+    this.statusWindowObjects = [bg];
+
+    const labelX = cx - winW / 2 + 22;
+    const valueX = cx + winW / 2 - 22;
+    const startY = cy - winH / 2 + padTop;
+    rows.forEach((row, i) => {
+      const y = startY + i * lineH;
+      const isHeader = i === 0 || row[0].startsWith('──');
+      if (row[0]) {
+        this.statusWindowObjects.push(
+          this.add
+            .text(labelX, y, row[0], { fontSize: isHeader ? '17px' : '15px', color: isHeader ? '#ffe080' : '#cfe0ff', fontStyle: isHeader ? 'bold' : 'normal' })
+            .setScrollFactor(0)
+            .setDepth(151)
+        );
+      }
+      if (row[1]) {
+        this.statusWindowObjects.push(
+          this.add
+            .text(valueX, y, row[1], { fontSize: '15px', color: '#ffffff' })
+            .setOrigin(1, 0)
+            .setScrollFactor(0)
+            .setDepth(151)
+        );
+      }
+    });
+    this.statusWindowObjects.push(
+      this.add
+        .text(cx, cy + winH / 2 - 18, '▼ Ａで とじる', { fontSize: '12px', color: '#9a9a9a' })
+        .setOrigin(0.5)
+        .setScrollFactor(0)
+        .setDepth(151)
+    );
+  }
+
+  // ステータスウィンドウを閉じ、メンバー選択に戻る(続けて他のキャラを見られる)。
+  private closeStatusWindow(): void {
+    this.statusWindowOpen = false;
+    this.statusWindowObjects.forEach((o) => o.destroy());
+    this.statusWindowObjects = [];
+    this.openStatusView();
   }
 
   // ── 装備メニュー ──────────────────────────────────────────────

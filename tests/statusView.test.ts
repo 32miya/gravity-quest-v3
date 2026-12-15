@@ -1,0 +1,45 @@
+import { describe, it, expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+
+// つよさ(ステータス)画面のレイアウト仕様のリグレッション防止。
+// 画面中央の専用ウィンドウに、DQ4風の項目で表示することを保証する。
+const FIELD_SRC = readFileSync(
+  fileURLToPath(new URL('../src/scenes/FieldScene.ts', import.meta.url)),
+  'utf8'
+);
+
+describe('つよさ画面(DQ4風・画面中央)', () => {
+  it('専用のステータスウィンドウ(showStatusWindow)がある', () => {
+    expect(FIELD_SRC).toContain('private showStatusWindow(');
+    expect(FIELD_SRC).toContain('private closeStatusWindow(');
+    expect(FIELD_SRC).toContain('private statusWindowOpen');
+  });
+
+  it('ウィンドウを画面中央に配置する', () => {
+    // 背景矩形を width/2, height/2 (cx, cy) に置く。
+    expect(FIELD_SRC).toMatch(/const cx = width \/ 2;\s*const cy = height \/ 2;/);
+    expect(FIELD_SRC).toMatch(/\.rectangle\(cx, cy, winW, winH/);
+  });
+
+  it('DQ4風の項目が揃っている', () => {
+    for (const item of ['ちから', 'すばやさ', 'みのまもり', 'こうげき力', 'しゅびりょく', 'けいけんち', 'つぎのレベルまで', 'そうび']) {
+      expect(FIELD_SRC, `${item}の項目`).toContain(`'${item}'`);
+    }
+  });
+
+  it('ラベルと値を2カラム(ラベル左・値右揃え)で表示する', () => {
+    expect(FIELD_SRC).toMatch(/labelX = cx - winW \/ 2/);
+    expect(FIELD_SRC).toMatch(/valueX = cx \+ winW \/ 2/);
+    expect(FIELD_SRC).toMatch(/\.setOrigin\(1, 0\)/); // 値を右揃え
+  });
+
+  it('A/B(Enter/ESC)でステータスウィンドウを閉じられる', () => {
+    expect(FIELD_SRC).toMatch(/statusWindowOpen\s*\n?\s*\?\s*this\.closeStatusWindow\(\)/);
+    expect(FIELD_SRC).toMatch(/if \(this\.statusWindowOpen\) this\.closeStatusWindow\(\)/);
+  });
+
+  it('ステータス表示中は移動を無効化する', () => {
+    expect(FIELD_SRC).toMatch(/this\.statusWindowOpen\) return;/);
+  });
+});
