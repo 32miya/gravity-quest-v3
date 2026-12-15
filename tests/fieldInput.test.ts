@@ -28,11 +28,37 @@ describe('フィールド入力仕様(Aボタン/Bボタン)', () => {
     expect(FIELD_SRC).toContain("openListMenu(['じゅもん', 'どうぐ', 'つよさ', 'そうび', 'ちず', '台帳', 'やめる']");
   });
 
-  it('ESC(B)でフィールドメニュー(listMenu)を閉じられる', () => {
-    expect(FIELD_SRC).toMatch(/keydown-ESC[\s\S]*?this\.listMenuOpen\) this\.closeListMenu\(\)/);
+  it('ESC(B)でフィールドメニュー(listMenu)を1枚閉じて親に戻れる', () => {
+    expect(FIELD_SRC).toMatch(/keydown-ESC[\s\S]*?this\.listMenuOpen\) this\.popListMenu\(\)/);
   });
 
   it('Mキーでもフィールドメニューを開ける(PCユーザー向けに維持)', () => {
     expect(FIELD_SRC).toContain("keyboard.on('keydown-M', () => this.toggleFieldMenu())");
+  });
+});
+
+describe('フィールドメニューの重なるウィンドウ(DQ4風)', () => {
+  it('リストメニューはスタック(listMenuStack)で管理される', () => {
+    expect(FIELD_SRC).toContain('private listMenuStack: ListMenuWindow[]');
+    expect(FIELD_SRC).toMatch(/private popListMenu\(\)/);
+  });
+
+  it('openListMenuは親の上に重ねて開く(階層オフセット)', () => {
+    expect(FIELD_SRC).toMatch(/const depth = this\.listMenuStack\.length/);
+    expect(FIELD_SRC).toMatch(/depth \* 36/);
+    expect(FIELD_SRC).toMatch(/depth \* 16/);
+  });
+
+  it('listMenuOpenはスタックの有無で判定(既存参照を維持)', () => {
+    expect(FIELD_SRC).toMatch(/get listMenuOpen\(\): boolean \{\s*return this\.listMenuStack\.length > 0/);
+  });
+
+  it('選択でサブを開けば重ね、開かなければ全閉じ', () => {
+    // confirmListMenuで深さ不変ならcloseListMenu(全閉じ)する判定がある。
+    expect(FIELD_SRC).toMatch(/const depthBefore = this\.listMenuStack\.length;[\s\S]*?menu\.onSelect\(idx\);[\s\S]*?this\.closeListMenu\(\)/);
+  });
+
+  it('背後のウィンドウは薄く表示して重なりを示す', () => {
+    expect(FIELD_SRC).toMatch(/isActive \? 0\.9 : 0\.78/);
   });
 });

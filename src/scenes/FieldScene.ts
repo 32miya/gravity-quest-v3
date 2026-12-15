@@ -64,6 +64,16 @@ interface FieldSceneInitData {
   showPrologue?: boolean;
 }
 
+// ドラクエ4風に、サブメニューを親メニューの上に重ねて開くための1枚の
+// リストメニューウィンドウ。listMenuStackで階層管理する。
+interface ListMenuWindow {
+  labels: string[];
+  cursor: number;
+  onSelect: (index: number) => void;
+  bg: Phaser.GameObjects.Rectangle;
+  texts: Phaser.GameObjects.Text[];
+}
+
 // 旧版のdrawMap()は「移動先へ即座にpartyData.pos.x/yを書き換え、
 // 描画は瞬間移動したものをそのまま表示する」設計で、これが
 // カクカクした見た目の一因になっていた。
@@ -141,11 +151,8 @@ export class FieldScene extends Phaser.Scene {
     this.shopMessageBox = undefined;
     this.shopMessageText = undefined;
     this.shopTexts = [];
-    this.listMenuOpen = false;
-    this.listMenuLabels = [];
-    this.listMenuCursor = 0;
-    this.listMenuOnSelect = undefined;
-    this.listMenuTexts = [];
+    // リストメニューのスタックをリセット(シーン再利用時の残骸を消す)。
+    this.listMenuStack = [];
     this.equipMenuOpen = false;
     this.equipStage = 'member';
     this.equipMemberIndex = 0;
@@ -273,11 +280,11 @@ export class FieldScene extends Phaser.Scene {
       keyboard.on('keydown-M', () => this.toggleFieldMenu());
       keyboard.on('keydown-ESC', () => {
         // Bボタン(ESC)でキャンセル・戻る。優先度の高い全画面UIから順に閉じ、
-        // 最後にフィールドコマンドメニュー(listMenu)を閉じる
-        // (Aで開いたメニューをBで閉じられるようにする)。
+        // 最後にリストメニューを1枚閉じて親に戻る(DQ4風。サブメニューを開いて
+        // いればその1枚だけ閉じ、コマンドまで戻る)。
         if (this.worldMapOpen) this.closeWorldMap();
         else if (this.equipMenuOpen) this.closeEquipMenu();
-        else if (this.listMenuOpen) this.closeListMenu();
+        else if (this.listMenuOpen) this.popListMenu();
       });
     }
 
@@ -1659,69 +1666,100 @@ export class FieldScene extends Phaser.Scene {
   // ── 汎用リストメニュー ────────────────────────────────────────
   // 旧版のselectMenu()に相当する、複数選択肢+コールバックの汎用メニュー。
   // 宿屋の「はい/いいえ」、神父のメニュー、蘇生対象選択などで共通利用する。
-  private listMenuOpen = false;
-  private listMenuLabels: string[] = [];
-  private listMenuCursor = 0;
-  private listMenuTexts: Phaser.GameObjects.Text[] = [];
-  private listMenuBg?: Phaser.GameObjects.Rectangle;
-  private listMenuOnSelect?: (index: number) => void;
-
-  private openListMenu(labels: string[], onSelect: (index: number) => void): void {
-    this.listMenuOpen = true;
-    this.listMenuLabels = labels;
-    this.listMenuCursor = 0;
-    this.listMenuOnSelect = onSelect;
-    this.renderListMenu();
+  // リストメニューのスタック(ドラクエ4風に重ねて開く)。末尾がアクティブ。
+  private listMenuStack: ListMenuWindow[] = [];
+  // 既存の多数の this.listMenuOpen 参照を活かすためgetterで提供する。
+  private get listMenuOpen(): boolean {
+    return this.listMenuStack.length > 0;
+  }
+  private get activeListMenu(): ListMenuWindow | undefined {
+    return this.listMenuStack[this.listMenuStack.length - 1];
   }
 
-  private renderListMenu(): void {
-    this.listMenuTexts.forEach((t) => t.destroy());
-    this.listMenuBg?.destroy();
+  // メニューを開く。親メニューが開いている場合はその上に重ねて開く(DQ4風)。
+  // confirmListMenuが「選択後にサブメニューが開かれなければ自動で閉じる」判定を
+  // するため、呼び出し側(onSelect)はサブメニューを開く/開かないだけ書けばよい。
+  private openListMenu(labels: string[], onSelect: (index: number) => void): void {
     const { width, height } = this.scale;
+    const depth = this.listMenuStack.length;
     const lineH = 26;
     const padX = 14;
     const padY = 10;
     const menuW = Math.min(width - 16, 220);
-    const menuH = this.listMenuLabels.length * lineH + padY * 2;
-    const menuX = 8;
-    const menuY = height - menuH - 8;
-    this.listMenuBg = this.add
-      .rectangle(menuX + menuW / 2, menuY + menuH / 2, menuW, menuH, 0x000000, 0.88)
+    const menuH = labels.length * lineH + padY * 2;
+    // 階層ごとに右へ36px・上へ16pxずらして重ね、背後の親の左下を覗かせる。
+    const menuX = 8 + depth * 36;
+    const menuY = height - menuH - 8 - depth * 16;
+    const z = 50 + depth * 2;
+    const bg = this.add
+      .rectangle(menuX + menuW / 2, menuY + menuH / 2, menuW, menuH, 0x000000, 0.9)
       .setStrokeStyle(2, 0xffffff, 0.9)
-      .setScrollFactor(0);
-    this.listMenuTexts = this.listMenuLabels.map((label, i) =>
+      .setScrollFactor(0)
+      .setDepth(z);
+    const texts = labels.map((_label, i) =>
       this.add
-        .text(menuX + padX, menuY + padY + i * lineH, (i === this.listMenuCursor ? '▶ ' : '　') + label, {
-          fontSize: '16px',
-          color: i === this.listMenuCursor ? '#ffe080' : '#ffffff',
-        })
+        .text(menuX + padX, menuY + padY + i * lineH, '', { fontSize: '16px', color: '#ffffff' })
         .setScrollFactor(0)
+        .setDepth(z + 1)
     );
+    this.listMenuStack.push({ labels, cursor: 0, onSelect, bg, texts });
+    this.renderListMenus();
+  }
+
+  // 全ウィンドウのカーソルを更新。アクティブ(末尾)のみ▶を明るく、背後は薄く。
+  private renderListMenus(): void {
+    this.listMenuStack.forEach((win, wi) => {
+      const isActive = wi === this.listMenuStack.length - 1;
+      win.bg.setFillStyle(0x000000, isActive ? 0.9 : 0.78);
+      win.texts.forEach((text, i) => {
+        const isCursor = isActive && i === win.cursor;
+        text.setColor(isCursor ? '#ffe080' : isActive ? '#ffffff' : '#9a9a9a');
+        text.setText((isCursor ? '▶ ' : '　') + win.labels[i]);
+      });
+    });
   }
 
   private moveListMenu(delta: number): void {
-    const n = this.listMenuLabels.length;
-    if (n === 0) return;
-    this.listMenuCursor = (this.listMenuCursor + delta + n) % n;
-    this.renderListMenu();
+    const menu = this.activeListMenu;
+    if (!menu || menu.labels.length === 0) return;
+    const n = menu.labels.length;
+    menu.cursor = (menu.cursor + delta + n) % n;
+    this.renderListMenus();
     AudioManager.playSe(this, 'cursor');
   }
 
   private confirmListMenu(): void {
+    const menu = this.activeListMenu;
+    if (!menu) return;
     AudioManager.playSe(this, 'decision');
-    const idx = this.listMenuCursor;
-    const onSelect = this.listMenuOnSelect;
-    this.closeListMenu();
-    onSelect?.(idx);
+    const idx = menu.cursor;
+    const depthBefore = this.listMenuStack.length;
+    menu.onSelect(idx);
+    // onSelectがサブメニューを開いた(深さ増加)場合は、このウィンドウを親として
+    // 背後に残す(重なり)。開かなかった(深さ不変=処理完了 or やめる)場合は、
+    // メニュー階層全体を閉じる。途中でキャンセルして親に戻るのはB(ESC→popListMenu)。
+    if (this.listMenuStack.length === depthBefore && this.activeListMenu === menu) {
+      this.closeListMenu();
+    }
   }
 
+  // 手前のウィンドウを1枚閉じて親に戻る(もどる/やめる/B)。
+  private popListMenu(): void {
+    const top = this.listMenuStack.pop();
+    if (top) {
+      top.bg.destroy();
+      top.texts.forEach((t) => t.destroy());
+    }
+    this.renderListMenus();
+  }
+
+  // 全ウィンドウを閉じる(処理完了時など)。
   private closeListMenu(): void {
-    this.listMenuOpen = false;
-    this.listMenuTexts.forEach((t) => t.destroy());
-    this.listMenuTexts = [];
-    this.listMenuBg?.destroy();
-    this.listMenuBg = undefined;
-    this.listMenuOnSelect = undefined;
+    this.listMenuStack.forEach((win) => {
+      win.bg.destroy();
+      win.texts.forEach((t) => t.destroy());
+    });
+    this.listMenuStack = [];
   }
 
   // ── カードのホールド選択(ポーカー) ────────────────────────────
