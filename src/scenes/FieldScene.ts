@@ -9,7 +9,7 @@ import { isBossNpcId } from '../data/bosses';
 import { isSubquestBattleNpc, SUBQUEST_BATTLES } from '../data/subquests';
 import { AudioManager } from '../audio/AudioManager';
 import { getItemShopStock, getWeaponShopStock, innPricePerPerson, isInnNpc, isPriestNpc, isShopNpc, isWeaponShopNpc } from '../data/shops';
-import { equipItem } from '../battle/equip';
+import { equipItem, unequipIncompatible } from '../battle/equip';
 import { ITEMS } from '../data/items';
 import { encodeSave, formatPassword, saveAdventureBook } from '../save/password';
 import { isChestNpc, resolveChestReward } from '../data/chests';
@@ -34,7 +34,7 @@ import {
 } from '../data/substories';
 import { getPostgameNpcs } from '../data/postgameNpcs';
 import { getProgressDialogue } from '../data/npcProgressDialogue';
-import { changeClass, otherJobs } from '../data/classChange';
+import { changeClass, otherJobs, previewClassChange } from '../data/classChange';
 import { BASE_FACING_RIGHT, extIdForJob, partyTextureKey } from '../data/partySprites';
 import { decoDisplayScale, PASSABLE_DECO_IDS } from '../data/decoAssets';
 import { resolveNpcVisual, type NpcVisual } from '../data/npcVisual';
@@ -1170,20 +1170,65 @@ export class FieldScene extends Phaser.Scene {
     this.openListMenu(jobs, (idx) => {
       if (idx < 0 || idx >= jobs.length - 1) return;
       const newJob = jobs[idx];
-      this.showPlainMessage([`${newJob} に なりますか？`], () => {
+      // 転職前に before/after の比較(確認画面)を見せる。実際の転職は「はい」まで保留。
+      const pages = this.buildClassChangePreviewPages(member, newJob);
+      this.showPlainMessage(pages, () => {
         this.openListMenu(['はい', 'いいえ'], (yn) => {
           if (yn !== 0) {
             this.showPlainMessage(['それでは またの 機会に。']);
             return;
           }
+          // 確定: 転職 → 新職業で装備できない装備を外して所持品へ戻す。
           const result = changeClass(member, newJob);
-          this.showPlainMessage([
+          const unequipped = unequipIncompatible(member);
+          AudioManager.playSe(this, 'church');
+          const msgs = [
             `${member.name}は ${newJob} に 生まれ変わった！`,
-            `新しい 経験値は ${result.newExp}。レベルは ${result.newLevel} に なりました。`,
-          ]);
+            `新しい 経験値は ${result.newExp}。\nレベルは ${result.newLevel} に なりました。`,
+          ];
+          if (unequipped.length > 0) {
+            msgs.push(`${newJob}が つかえない そうびを はずして\nもちものに もどした：\n${unequipped.join('、')}`);
+          }
+          this.showPlainMessage(msgs);
         });
       });
     });
+  }
+
+  // 転職確認画面の表示ページを組み立てる(before→after、呪文の増減、外れる装備)。
+  // メッセージ窓の高さに収まるよう内容を複数ページに分割する。
+  private buildClassChangePreviewPages(member: PartyMember, newJob: string): string[] {
+    const p = previewClassChange(member, newJob);
+    const diff = (a: number, b: number) => (a === b ? `${a}` : `${a} → ${b}`);
+    const pages: string[] = [];
+    pages.push(
+      `${member.name}（${p.before.job} Lv${p.before.level}）を\n${p.after.job}（Lv${p.after.level}）に 転職します。\n\n` +
+        `さいだいHP　${diff(p.before.maxHp, p.after.maxHp)}\n` +
+        `さいだいMP　${diff(p.before.maxMp, p.after.maxMp)}`
+    );
+    pages.push(
+      `【ステータス(素)】\n` +
+        `ちから　　　${diff(p.before.atk, p.after.atk)}\n` +
+        `みのまもり　${diff(p.before.def, p.after.def)}\n` +
+        `すばやさ　　${diff(p.before.spd, p.after.spd)}`
+    );
+    pages.push(
+      `【そうび こみ】\n` +
+        `こうげき力　　${diff(p.before.effAtk, p.after.effAtk)}\n` +
+        `しゅびりょく　${diff(p.before.effDef, p.after.effDef)}`
+    );
+    if (p.spellsLost.length > 0 || p.spellsGained.length > 0) {
+      pages.push(
+        `【じゅもん】\n` +
+          `うしなう：${p.spellsLost.length ? p.spellsLost.join('、') : 'なし'}\n` +
+          `おぼえる：${p.spellsGained.length ? p.spellsGained.join('、') : 'なし'}`
+      );
+    }
+    if (p.unequipped.length > 0) {
+      pages.push(`${p.after.job}では つかえない そうびを はずします：\n${p.unequipped.join('、')}`);
+    }
+    pages.push(`ほんとうに ${newJob} に 転職しますか？`);
+    return pages;
   }
 
   // ── 隠れ里エデン道具屋 ──────────────────────────────────────────

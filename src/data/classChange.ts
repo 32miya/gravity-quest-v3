@@ -1,5 +1,7 @@
 import { growthAtLevel, hasGrowthData, reqExpForLevel } from './growth';
 import { SPELLS } from './spells';
+import { effectiveAtk, effectiveDef } from '../battle/stats';
+import { unequipIncompatible } from '../battle/equip';
 import type { PartyMember } from './types';
 
 // 旧版のnpc_class_change(転職の神父、ダーマ神殿)を移植したもの。
@@ -54,4 +56,57 @@ export function changeClass(member: PartyMember, newJob: string): ClassChangeRes
   }
 
   return { newExp, newLevel };
+}
+
+// 転職確認画面用のステータススナップショット。
+// 素のステータス(atk/def/spd)と装備込みのこうげき力/しゅびりょく(effAtk/effDef)を
+// 両方持たせ、呪文は名前の配列で保持する。
+export interface ClassChangeSnapshot {
+  job: string;
+  level: number;
+  maxHp: number;
+  maxMp: number;
+  atk: number;
+  def: number;
+  spd: number;
+  effAtk: number;
+  effDef: number;
+  spells: string[];
+}
+
+export interface ClassChangePreview {
+  before: ClassChangeSnapshot;
+  after: ClassChangeSnapshot;
+  spellsLost: string[]; // 失う呪文名
+  spellsGained: string[]; // 新たに覚える呪文名
+  unequipped: string[]; // 外れる装備の名前
+}
+
+function snapshotOf(member: PartyMember): ClassChangeSnapshot {
+  return {
+    job: member.job,
+    level: member.level,
+    maxHp: member.maxHp,
+    maxMp: member.maxMp,
+    atk: member.atk,
+    def: member.def,
+    spd: member.spd,
+    effAtk: effectiveAtk(member),
+    effDef: effectiveDef(member),
+    spells: member.spells.map((id) => SPELLS[id]?.name ?? id),
+  };
+}
+
+// 転職を実際には適用せず、転職前後の比較情報を返す(確認画面用)。
+// 複製したメンバーに本物のchangeClass+unequipIncompatibleを適用して算出するため、
+// 「確認画面に出した内容」と「実際に転職して起きること」が必ず一致する。
+export function previewClassChange(member: PartyMember, newJob: string): ClassChangePreview {
+  const before = snapshotOf(member);
+  const clone: PartyMember = structuredClone(member);
+  changeClass(clone, newJob);
+  const unequipped = unequipIncompatible(clone);
+  const after = snapshotOf(clone);
+  const spellsLost = before.spells.filter((s) => !after.spells.includes(s));
+  const spellsGained = after.spells.filter((s) => !before.spells.includes(s));
+  return { before, after, spellsLost, spellsGained, unequipped };
 }

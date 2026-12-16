@@ -85,6 +85,26 @@ export function canEquip(member: PartyMember, item: ItemDef): boolean {
   return true;
 }
 
+// 転職後、変更後の職業が装備できなくなった装備品を外して所持品へ戻す。
+// スロットは必ずnullにクリアし、所持品へは1回だけ戻す(複製しない)。
+// 外した装備の名前リストを返す(転職確認画面/ログ表示に使う)。
+// アクセサリは全職業が装備可能(canEquipが常にtrue)なので対象にならない。
+export function unequipIncompatible(member: PartyMember): string[] {
+  const slots: (keyof EquipmentSlots)[] = ['weapon', 'armor', 'shield', 'helmet', 'accessory'];
+  const removed: string[] = [];
+  for (const slot of slots) {
+    const id = member.equipment[slot];
+    if (!id) continue;
+    const item = ITEMS[id];
+    // データ上存在しないidは安全のためそのまま外して戻す。
+    if (item && canEquip(member, item)) continue;
+    member.equipment[slot] = null;
+    member.inventory.push(id);
+    removed.push(item?.name ?? id);
+  }
+  return removed;
+}
+
 export interface EquipResult {
   ok: boolean;
   message: string;
