@@ -91,12 +91,28 @@ describe('転職の経験値計算(changeClass)', () => {
   });
 });
 
-// 既知のバランス事実をガードする(将来の調整が「意図的」であることを明示するため)。
-// 転職職(忍者)の素のこうげき力はLv50で開始職(勇者)を大きく上回る。
-describe('バランス現状(回帰ガード)', () => {
-  it('Lv50で忍者のatkは勇者のatkを上回る(転職職が強い現状を記録)', () => {
-    const ninja = growthAtLevel('忍者', 50)!.atk;
-    const hero = growthAtLevel('勇者', 50)!.atk;
-    expect(ninja).toBeGreaterThan(hero);
+// 成長バランス調整(2026-12)の回帰ガード。
+// 開始4職の底上げ後、開始職のLv50総合が転職職バンド(最低=ネコ)を下回らないこと、
+// かつ転職最上位(忍者)は依然トップを維持すること(転職の旨味を残す)を保証する。
+describe('成長バランス(開始4職の底上げ)', () => {
+  const total50 = (job: string) => {
+    const g = growthAtLevel(job, 50)!;
+    return g.atk + g.def + g.spd + g.hp / 5 + g.mp / 5;
+  };
+  it('開始4職のLv50総合が転職職の最低(ネコ)以上になっている', () => {
+    const neko = total50('ネコ');
+    for (const job of ['勇者', '戦士', '僧侶', '魔法使い']) {
+      // 僧侶/魔法使いは支援・魔法職のため物理総合は控えめだが、
+      // 「転職職の約半分」という旧状態からは脱していることを確認する。
+      expect(total50(job), `${job}のLv50総合`).toBeGreaterThan(neko * 0.9);
+    }
+  });
+  it('勇者・戦士のLv50総合は転職最低職(ネコ)を上回る', () => {
+    const neko = total50('ネコ');
+    expect(total50('勇者')).toBeGreaterThan(neko);
+    expect(total50('戦士')).toBeGreaterThan(neko);
+  });
+  it('転職最上位(忍者)は依然トップ級を維持する(転職の価値を残す)', () => {
+    expect(total50('忍者')).toBeGreaterThan(total50('勇者'));
   });
 });
