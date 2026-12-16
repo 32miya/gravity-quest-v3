@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { decideEnemyAction, enemyActionCount } from '../src/battle/enemyAI';
+import { decideEnemyAction, enemyActionCount, enemyActionsAreAttackOnly } from '../src/battle/enemyAI';
 import { equip } from './helpers';
 import type { MonsterDef } from '../src/data/types';
 
@@ -15,8 +15,31 @@ describe('敵の行動回数(enemyActionCount)', () => {
   it('high_speedで2回', () => {
     expect(enemyActionCount(def(['high_speed']))).toBe(2);
   });
+  it('double_attackで2回', () => {
+    expect(enemyActionCount(def(['double_attack']))).toBe(2);
+  });
+  it('multiple_attacksは2〜4回(rngで可変)', () => {
+    expect(enemyActionCount(def(['multiple_attacks']), () => 0)).toBe(2); // 2 + floor(0*3)
+    expect(enemyActionCount(def(['multiple_attacks']), () => 0.5)).toBe(3); // 2 + floor(1.5)
+    expect(enemyActionCount(def(['multiple_attacks']), () => 0.99)).toBe(4); // 2 + floor(2.97)
+  });
   it('特性なしで1回', () => {
     expect(enemyActionCount(def([]))).toBe(1);
+  });
+});
+
+describe('行動が通常攻撃限定か(enemyActionsAreAttackOnly)', () => {
+  it('double_attackは通常攻撃限定(特殊行動を選ばない)', () => {
+    expect(enemyActionsAreAttackOnly(def(['double_attack']))).toBe(true);
+  });
+  it('multiple_attacksも通常攻撃限定', () => {
+    expect(enemyActionsAreAttackOnly(def(['multiple_attacks']))).toBe(true);
+  });
+  it('two_actionsは特殊行動を選びうる(限定ではない)', () => {
+    expect(enemyActionsAreAttackOnly(def(['two_actions']))).toBe(false);
+  });
+  it('three_actionsも特殊行動を選びうる', () => {
+    expect(enemyActionsAreAttackOnly(def(['three_actions']))).toBe(false);
   });
 });
 
@@ -46,6 +69,26 @@ describe('敵の行動決定(decideEnemyAction)', () => {
 
   it('dark_attackが選ばれる', () => {
     expect(decideEnemyAction({ ...base, traits: ['dark_attack'], rng: always })).toBe('dark');
+  });
+
+  it('別名fire_breathもbreath扱いになる', () => {
+    expect(decideEnemyAction({ ...base, traits: ['fire_breath'], rng: always })).toBe('breath');
+  });
+
+  it('別名dark_magicもdark扱いになる', () => {
+    expect(decideEnemyAction({ ...base, traits: ['dark_magic'], rng: always })).toBe('dark');
+  });
+
+  it('mega_flareはmegaflareとして最優先級で選ばれる', () => {
+    expect(decideEnemyAction({ ...base, traits: ['mega_flare', 'ultimate_attack'], rng: always })).toBe('megaflare');
+  });
+
+  it('tsunami_attackが選ばれる', () => {
+    expect(decideEnemyAction({ ...base, traits: ['tsunami_attack'], rng: always })).toBe('tsunami');
+  });
+
+  it('earthquakeが選ばれる', () => {
+    expect(decideEnemyAction({ ...base, traits: ['earthquake'], rng: always })).toBe('earthquake');
   });
 
   it('status_attackは対象が未毒なら選ばれる', () => {

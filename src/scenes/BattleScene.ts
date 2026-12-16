@@ -12,7 +12,7 @@ import { handleBossVictorySQ } from '../data/substories';
 import { goldRewardMultiplier } from '../data/economy';
 import { decideAutoAction, STRATEGY_NAMES, STRATEGY_ORDER } from '../battle/autoBattle';
 import type { AutoStrategy } from '../battle/autoBattle';
-import { decideEnemyAction, enemyActionCount } from '../battle/enemyAI';
+import { decideEnemyAction, enemyActionCount, enemyActionsAreAttackOnly } from '../battle/enemyAI';
 import { AudioManager, spellCastSeKey } from '../audio/AudioManager';
 import { resolveBattleBgKey } from '../data/battleBackgrounds';
 import { isMonsterTargetedSpell, playSpellEffect } from '../battle/spellEffects';
@@ -629,6 +629,12 @@ export class BattleScene extends Phaser.Scene {
       actor.hp = Math.max(0, actor.hp - cost);
       const defMod = enemy.tmpDef > 0 ? 1.5 : enemy.tmpDef < 0 ? 0.5 : 1;
       const result = calculatePlayerAttack(actor, enemy.def, defMod);
+      if (result.evaded) {
+        this.updatePartyStatus();
+        this.log(`${actor.name}は ぜんりょくで 攻撃した！\nHPを ${cost} 消費した！\n${enemy.displayName}は すばやく みを かわした！`);
+        this.time.delayedCall(900, () => this.afterActorTurn());
+        return;
+      }
       const damage = result.isMetalBody ? result.value : result.value * 2;
       enemy.hp -= damage;
       this.updateHpDisplay();
@@ -743,6 +749,12 @@ export class BattleScene extends Phaser.Scene {
       this.busy = true;
       const defMod = enemy.tmpDef > 0 ? 1.5 : enemy.tmpDef < 0 ? 0.5 : 1;
       const result = calculatePlayerAttack(actor, enemy.def, defMod);
+      // high_evasion(敵の高回避)で攻撃が空振りした場合。
+      if (result.evaded) {
+        this.log(`${actor.name}の こうげき！\n${enemy.displayName}は すばやく みを かわした！`);
+        this.time.delayedCall(800, () => this.afterActorTurn());
+        return;
+      }
       enemy.hp -= result.value;
       this.updateHpDisplay();
       let msg = `${actor.name}の こうげき！\n${enemy.displayName}に ${result.value}の ダメージ！`;
@@ -1137,12 +1149,15 @@ export class BattleScene extends Phaser.Scene {
     const atkMod = enemy.tmpAtk > 0 ? 1.5 : enemy.tmpAtk < 0 ? 0.5 : 1;
 
     // 行動の種類を決定(確率判定はsrc/battle/enemyAI.tsに集約)。
-    const kind = decideEnemyAction({
-      traits: enemy.def.traits ?? [],
-      tmpBlind: enemy.tmpBlind,
-      targetPoisoned: !!target.isPoisoned,
-      targetEquipment: target.equipment,
-    });
+    // double_attack/multiple_attacks の敵は各手が必ず通常攻撃(特殊行動を選ばない)。
+    const kind: ReturnType<typeof decideEnemyAction> = enemyActionsAreAttackOnly(enemy.def)
+      ? 'normal'
+      : decideEnemyAction({
+          traits: enemy.def.traits ?? [],
+          tmpBlind: enemy.tmpBlind,
+          targetPoisoned: !!target.isPoisoned,
+          targetEquipment: target.equipment,
+        });
 
     if (kind === 'blind_miss') {
       this.log(`${enemy.displayName}の こうげき！\nしかし まぼろしに つつまれて こうげきが あたらない！`);
@@ -1151,6 +1166,42 @@ export class BattleScene extends Phaser.Scene {
     }
     if (kind === 'ultimate') {
       this.enemyUltimateAttack(enemy, next);
+      return;
+    }
+    if (kind === 'megaflare') {
+      this.enemyFullPartyAttack(enemy, next, {
+        name: 'メガフレア',
+        verb: `${enemy.displayName}は メガフレアを はなった！`,
+        element: null,
+        atkMult: 1.3,
+        defDiv: 12,
+        shake: 0.014,
+        flash: [255, 180, 40],
+      });
+      return;
+    }
+    if (kind === 'tsunami') {
+      this.enemyFullPartyAttack(enemy, next, {
+        name: 'つなみ',
+        verb: `${enemy.displayName}は 大つなみを おこした！`,
+        element: 'ice',
+        atkMult: 0.8,
+        defDiv: 8,
+        shake: 0.01,
+        flash: [60, 140, 255],
+      });
+      return;
+    }
+    if (kind === 'earthquake') {
+      this.enemyFullPartyAttack(enemy, next, {
+        name: 'じしん',
+        verb: `${enemy.displayName}は だいちを ゆらした！`,
+        element: null,
+        atkMult: 0.85,
+        defDiv: 8,
+        shake: 0.016,
+        flash: [180, 120, 40],
+      });
       return;
     }
     if (kind === 'breath') {
@@ -1180,6 +1231,22 @@ export class BattleScene extends Phaser.Scene {
     const result = calculateMonsterAttack(enemy.def, target, atkMod);
     if (result.evaded) {
       this.log(`${enemy.displayName}の こうげき！\n${target.name}は ひらりと かわした！`);
+    } else if (result.isCritical) {
+      // 敵の会心(痛恨の一撃): critical_hit/high_critical特性を持つ敵のみ発生。
+      target.hp = Math.max(0, target.hp - result.value);
+      this.log(`${enemy.displayName}の つうこんの いちげき！\n${target.name}は ${result.value}の ダメージを うけた！`);
+      this.cameras.main.shake(300, 0.01);
+      this.playEnemyAttackEffect();
+
+      const reflectPct = getPhysicalReflectPct(target.equipment);
+      if (reflectPct > 0) {
+        const reflectDmg = Math.max(1, Math.floor(result.value * reflectPct));
+        enemy.hp -= reflectDmg;
+        this.updateHpDisplay();
+        let msg = `${enemy.displayName}の つうこんの いちげき！\n${target.name}は ${result.value}の ダメージを うけた！\n${target.name}の よろいが こうげきを はねかえした！\n${enemy.displayName}に ${reflectDmg}の ダメージ！`;
+        if (enemy.hp <= 0) msg += this.finishEnemy(enemy);
+        this.log(msg);
+      }
     } else {
       target.hp = Math.max(0, target.hp - result.value);
       this.log(`${enemy.displayName}の こうげき！\n${target.name}は ${result.value}の ダメージを うけた！`);
@@ -1290,6 +1357,29 @@ export class BattleScene extends Phaser.Scene {
     this.log(lines.join('\n'));
     this.updatePartyStatus();
     this.time.delayedCall(1300, next);
+  }
+
+  // 全体特殊攻撃(tsunami_attack/earthquake/mega_flare)の共通処理。
+  // ブレス/ultimateと同系統の全体ダメージだが、技ごとに威力・属性・演出を変える。
+  private enemyFullPartyAttack(
+    enemy: EnemyInstance,
+    next: () => void,
+    opts: { name: string; verb: string; element: 'fire' | 'ice' | 'dark' | null; atkMult: number; defDiv: number; shake: number; flash: [number, number, number] },
+  ): void {
+    const base = Math.floor(enemy.def.atk * opts.atkMult);
+    AudioManager.playSe(this, 'magic_cast');
+    this.cameras.main.shake(500, opts.shake);
+    this.cameras.main.flash(260, opts.flash[0], opts.flash[1], opts.flash[2]);
+    const lines = [opts.verb];
+    this.party.filter((m) => m.hp > 0).forEach((m) => {
+      const defMult = getIncomingDamageMult(m.equipment, opts.element, true);
+      const dmg = Math.max(1, Math.floor((base - effectiveDef(m) / opts.defDiv) * defMult) + Math.floor(Math.random() * 6));
+      m.hp = Math.max(0, m.hp - dmg);
+      lines.push(`${m.name}に ${dmg}の ダメージ！`);
+    });
+    this.log(lines.join('\n'));
+    this.updatePartyStatus();
+    this.time.delayedCall(1200, next);
   }
 
   // ── 表示更新 ──────────────────────────────────────────────────

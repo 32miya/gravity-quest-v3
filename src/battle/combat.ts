@@ -125,54 +125,96 @@ function criticalRateFor(actor: PartyMember): number {
   return rate;
 }
 
+// high_evasion(敵の高回避)の回避率。プレイヤーの物理攻撃を一定確率で空振りさせる。
+export const ENEMY_HIGH_EVASION_RATE = 0.25;
+
 // 旧版のcalculateDamage()内、プレイヤーが攻撃する側の分岐を移植したもの。
 // monsterDefMod: ルカニ等でモンスターの防御力を下げている場合の補正(1.5=バフ, 0.5=デバフ)。
-export function calculatePlayerAttack(actor: PartyMember, monster: MonsterDef, monsterDefMod = 1): DamageResult {
+// rng: 確率判定(会心/敵回避/ダメージ揺らぎ)に使う乱数源。テストで注入可能(既定Math.random)。
+export function calculatePlayerAttack(actor: PartyMember, monster: MonsterDef, monsterDefMod = 1, rng: () => number = Math.random): DamageResult {
   if (monster.traits?.includes('metal_body')) {
     return { value: 1, isCritical: false, isMetalBody: true, evaded: false, elemResult: 'normal' };
+  }
+  // high_evasion: 敵がプレイヤーの物理攻撃を回避する(呪文は対象外。calculateSpellDamage側では判定しない)。
+  if (monster.traits?.includes('high_evasion') && rng() < ENEMY_HIGH_EVASION_RATE) {
+    return { value: 0, isCritical: false, isMetalBody: false, evaded: true, elemResult: 'normal' };
   }
   const atkMod = (actor.tmpAtk ?? 0) > 0 ? 1.5 : (actor.tmpAtk ?? 0) < 0 ? 0.5 : 1;
   const finalAttack = effectiveAtk(actor) * atkMod;
   const finalDefense = monster.def * monsterDefMod;
 
-  const isCritical = Math.random() < criticalRateFor(actor);
+  const isCritical = rng() < criticalRateFor(actor);
   const weapon = actor.equipment.weapon ? ITEMS[actor.equipment.weapon] : null;
   const elemMult = getElementMultiplier(weapon?.element ?? null, monster.traits);
   const elemResult: DamageResult['elemResult'] = elemMult >= 1.5 ? 'weak' : elemMult < 1 ? 'resist' : 'normal';
 
   if (isCritical) {
-    const value = Math.max(1, Math.floor(finalAttack * (0.9 + Math.random() * 0.2) * elemMult));
+    const value = Math.max(1, Math.floor(finalAttack * (0.9 + rng() * 0.2) * elemMult));
     return { value, isCritical: true, isMetalBody: false, evaded: false, elemResult };
   }
-  const value = Math.max(1, Math.floor((finalAttack / 2 - finalDefense / 4) * elemMult) + Math.floor(Math.random() * 2));
+  const value = Math.max(1, Math.floor((finalAttack / 2 - finalDefense / 4) * elemMult) + Math.floor(rng() * 2));
   return { value, isCritical: false, isMetalBody: false, evaded: false, elemResult };
 }
 
+// 敵の会心(痛恨の一撃)率。critical_hit=たまに会心、high_critical=会心率が高い。
+export const ENEMY_CRIT_RATE = 0.06;
+export const ENEMY_HIGH_CRIT_RATE = 0.18;
+
+// 敵のtraitsから会心率を返す(high_criticalを優先)。
+export function enemyCritRate(traits: string[] | undefined): number {
+  if (!traits) return 0;
+  if (traits.includes('high_critical')) return ENEMY_HIGH_CRIT_RATE;
+  if (traits.includes('critical_hit')) return ENEMY_CRIT_RATE;
+  return 0;
+}
+
 // 旧版のcalculateDamage()内、モンスターが攻撃する側の分岐を移植したもの。
-// モンスターはjobを持たないため、旧版と同じくクリティカルは発生しない。
+// 敵は通常クリティカルを発生させないが、critical_hit/high_critical特性を持つ敵のみ
+// 会心(痛恨の一撃=防御無視)が発生する。
 // monsterAtkMod: マヌーサ等でモンスターの命中/攻撃力を下げている場合の補正。
-export function calculateMonsterAttack(monster: MonsterDef, target: PartyMember, monsterAtkMod = 1): DamageResult {
+// rng: 確率判定(回避/会心/ダメージ揺らぎ)に使う乱数源。テストで注入可能(既定Math.random)。
+export function calculateMonsterAttack(monster: MonsterDef, target: PartyMember, monsterAtkMod = 1, rng: () => number = Math.random): DamageResult {
   const evasion = getEvasionChance(target.equipment);
-  if (evasion > 0 && Math.random() < evasion) {
+  if (evasion > 0 && rng() < evasion) {
     return { value: 0, isCritical: false, isMetalBody: false, evaded: true, elemResult: 'normal' };
   }
   const defMod = (target.tmpDef ?? 0) > 0 ? 1.5 : (target.tmpDef ?? 0) < 0 ? 0.5 : 1;
   const finalAttack = monster.atk * monsterAtkMod;
   const finalDefense = effectiveDef(target) * defMod;
   const defMult = getIncomingDamageMult(target.equipment, null, false);
-  const value = Math.max(1, Math.floor((finalAttack / 2 - finalDefense / 4) * defMult) + Math.floor(Math.random() * 2));
+
+  // 敵の会心(痛恨の一撃): 防御を無視した大ダメージ。
+  const critRate = enemyCritRate(monster.traits);
+  if (critRate > 0 && rng() < critRate) {
+    const value = Math.max(1, Math.floor(finalAttack * (0.9 + rng() * 0.2) * defMult));
+    return { value, isCritical: true, isMetalBody: false, evaded: false, elemResult: 'normal' };
+  }
+
+  const value = Math.max(1, Math.floor((finalAttack / 2 - finalDefense / 4) * defMult) + Math.floor(rng() * 2));
   return { value, isCritical: false, isMetalBody: false, evaded: false, elemResult: 'normal' };
 }
 
 // 旧版のcastSpell()内、attack型呪文のダメージ計算(elemMult込み)を移植したもの。
 // powerMult: 装備の呪文威力上昇効果(spell_power_up/spell_power_double、
 // src/battle/stats.ts spellPowerMult参照)。既定1倍。
-export function calculateSpellDamage(baseValue: number, spellElement: string | null | undefined, monster: MonsterDef, powerMult = 1): { value: number; elemResult: DamageResult['elemResult']; immune: boolean } {
+// 呪文全般(属性とは別軸)の弱点/耐性倍率。weak_magic=呪文被ダメージ増、resist_magic=減。
+// magic_immunity(完全無効)が最優先で、これはcalculateSpellDamage側で先に判定する。
+export function magicDamageMult(traits: string[] | undefined): number {
+  if (!traits) return 1;
+  if (traits.includes('weak_magic')) return 1.5;
+  if (traits.includes('resist_magic')) return 0.5;
+  return 1;
+}
+
+export function calculateSpellDamage(baseValue: number, spellElement: string | null | undefined, monster: MonsterDef, powerMult = 1, rng: () => number = Math.random): { value: number; elemResult: DamageResult['elemResult']; immune: boolean } {
+  // 優先順位: magic_immunity(無効) > 属性(weak_xxx/resist_xxx) × 呪文全般(weak_magic/resist_magic)
   if (monster.traits?.includes('magic_immunity')) {
     return { value: 0, elemResult: 'normal', immune: true };
   }
   const elemMult = getElementMultiplier(spellElement, monster.traits);
-  const elemResult: DamageResult['elemResult'] = elemMult >= 1.5 ? 'weak' : elemMult < 1 ? 'resist' : 'normal';
-  const value = Math.max(1, Math.floor((baseValue + (Math.floor(Math.random() * 10) - 5)) * elemMult * powerMult));
+  const magMult = magicDamageMult(monster.traits);
+  const totalMult = elemMult * magMult;
+  const elemResult: DamageResult['elemResult'] = totalMult >= 1.5 ? 'weak' : totalMult < 1 ? 'resist' : 'normal';
+  const value = Math.max(1, Math.floor((baseValue + (Math.floor(rng() * 10) - 5)) * totalMult * powerMult));
   return { value, elemResult, immune: false };
 }
