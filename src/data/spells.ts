@@ -20,7 +20,7 @@ export const SPELLS: Record<string, SpellDef> = {
   "bagis": { id: "bagis", name: "バギス", type: "attack", target: "enemies", mp: 4, value: 22, desc: "真空の刃が敵を切り刻む", element: "wind" },
   "raiden": { id: "raiden", name: "ライデン", type: "attack", target: "enemies", mp: 15, value: 130, desc: "伝説の雷が敵全体を貫く", element: "lightning" },
   "skala": { id: "skala", name: "スカラー", type: "support", target: "ally", mp: 3, value: 50, desc: "皮膚を鉄のように硬くする", element: "none" },
-  "baikil": { id: "baikil", name: "バイキル", type: "support", target: "ally", mp: 12, value: 2, desc: "武器の威力を一時的に倍にする", element: "none" },
+  "baikil": { id: "baikil", name: "バイキル", type: "support", target: "ally", mp: 12, value: 2, desc: "攻撃力を一時的に1.5倍にする", element: "none" },
   "rukan": { id: "rukan", name: "ルカン", type: "support", target: "enemy", mp: 4, value: 100, desc: "敵の防具を脆く砕く", element: "none" },
   "manusa": { id: "manusa", name: "マヌーサ", type: "support", target: "enemies", mp: 5, value: 0, desc: "深い霧を出し幻惑させる", element: "none" },
   "rula": { id: "rula", name: "ルーラ", type: "field", target: "self", mp: 8, value: 0, desc: "記憶にある場所へ一瞬で飛ぶ", element: "none" },
