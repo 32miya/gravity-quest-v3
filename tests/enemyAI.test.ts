@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { decideEnemyAction, enemyActionCount, enemyActionsAreAttackOnly } from '../src/battle/enemyAI';
+import { decideEnemyAction, enemyActionCount, enemyActionsAreAttackOnly, enemyTriesToEscape, ENEMY_ESCAPE_RATE } from '../src/battle/enemyAI';
 import { equip } from './helpers';
 import type { MonsterDef } from '../src/data/types';
 
@@ -25,6 +25,18 @@ describe('敵の行動回数(enemyActionCount)', () => {
   });
   it('特性なしで1回', () => {
     expect(enemyActionCount(def([]))).toBe(1);
+  });
+});
+
+describe('敵の逃走(high_escape_rate / enemyTriesToEscape)', () => {
+  it('high_escape_rateを持ち、rngが逃走率未満なら逃げる', () => {
+    expect(enemyTriesToEscape(def(['high_escape_rate']), () => ENEMY_ESCAPE_RATE - 0.01)).toBe(true);
+  });
+  it('high_escape_rateでもrngが逃走率以上なら逃げない', () => {
+    expect(enemyTriesToEscape(def(['high_escape_rate']), () => ENEMY_ESCAPE_RATE + 0.01)).toBe(false);
+  });
+  it('high_escape_rateを持たない敵は逃げない', () => {
+    expect(enemyTriesToEscape(def(['metal_body']), () => 0)).toBe(false);
   });
 });
 

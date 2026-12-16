@@ -12,7 +12,7 @@ import { handleBossVictorySQ } from '../data/substories';
 import { goldRewardMultiplier } from '../data/economy';
 import { decideAutoAction, STRATEGY_NAMES, STRATEGY_ORDER } from '../battle/autoBattle';
 import type { AutoStrategy } from '../battle/autoBattle';
-import { decideEnemyAction, enemyActionCount, enemyActionsAreAttackOnly } from '../battle/enemyAI';
+import { decideEnemyAction, enemyActionCount, enemyActionsAreAttackOnly, enemyTriesToEscape } from '../battle/enemyAI';
 import { AudioManager, spellCastSeKey } from '../audio/AudioManager';
 import { resolveBattleBgKey } from '../data/battleBackgrounds';
 import { isMonsterTargetedSpell, playSpellEffect } from '../battle/spellEffects';
@@ -41,6 +41,7 @@ interface EnemyInstance {
   hp: number;
   displayName: string;
   dead: boolean;
+  escaped: boolean; // high_escape_rateで逃走した(撃破ではないので報酬なし)
   sprite: Phaser.GameObjects.Sprite;
   nameText: Phaser.GameObjects.Text;
   hpText: Phaser.GameObjects.Text;
@@ -139,6 +140,7 @@ export class BattleScene extends Phaser.Scene {
         hp: def.maxHp,
         displayName,
         dead: false,
+        escaped: false,
         sprite: null as unknown as Phaser.GameObjects.Sprite,
         nameText: null as unknown as Phaser.GameObjects.Text,
         hpText: null as unknown as Phaser.GameObjects.Text,
@@ -1119,6 +1121,16 @@ export class BattleScene extends Phaser.Scene {
       return;
     }
 
+    // 逃走(high_escape_rate): 手番開始時に判定。逃げた敵は行動せず戦場を去る。
+    // はぐれグラちゃん等のメタル系。逃げられた敵は経験値もゴールドも落とさない。
+    if (enemyTriesToEscape(enemy.def)) {
+      this.enemyEscapes(enemy);
+      this.log(`${enemy.displayName}は すばやく にげだした！`);
+      this.updateHpDisplay();
+      this.time.delayedCall(900, () => this.promptNextEnemyAction());
+      return;
+    }
+
     // HP自動回復(hp_regen): 手番開始時に最大HPの8%を回復する。
     if (enemy.def.traits?.includes('hp_regen') && enemy.hp < enemy.def.maxHp) {
       const heal = Math.floor(enemy.def.maxHp * 0.08);
@@ -1128,6 +1140,18 @@ export class BattleScene extends Phaser.Scene {
 
     // 行動回数を特性から決定する(src/battle/enemyAI.ts参照)。
     this.executeEnemyAction(enemy, enemyActionCount(enemy.def), 0);
+  }
+
+  // 敵の逃走処理。撃破(finishEnemy)と違い経験値・ゴールドを加算しない。
+  // 戦場から消える演出(横にスッと消える)を行い、escapedフラグを立てる。
+  private enemyEscapes(enemy: EnemyInstance): void {
+    if (enemy.dead) return;
+    enemy.dead = true;
+    enemy.escaped = true;
+    AudioManager.playSe(this, 'cancel');
+    this.tweens.add({ targets: enemy.sprite, alpha: 0, x: enemy.sprite.x + 160, duration: 400 });
+    enemy.nameText.setVisible(false);
+    enemy.hpText.setVisible(false);
   }
 
   // 敵1体の1アクションを実行し、残り回数があれば連続して行動する。
@@ -1435,6 +1459,23 @@ export class BattleScene extends Phaser.Scene {
   private onVictory(): void {
     this.clearMenu();
     const state = GameState.instance;
+
+    // 全ての敵が逃走して戦場から去った場合(撃破ゼロ)。
+    // 経験値・ゴールド・報酬・レベルアップは一切発生させず、「にげられた」で終了する。
+    // (1体でも撃破していればescapedは全員trueにならないため、通常の勝利処理に進む)
+    if (this.enemies.length > 0 && this.enemies.every((e) => e.escaped)) {
+      this.updatePartyStatus();
+      this.nextScene = () => {
+        const st = GameState.instance;
+        this.scene.start('Field', { mapId: st.currentMapId, x: st.posX, y: st.posY });
+      };
+      const msg = this.enemies.length === 1
+        ? `${this.enemies[0].displayName}は にげてしまった……`
+        : 'てきは みな にげてしまった……';
+      this.showVictorySequence([msg], 0);
+      return;
+    }
+
     // 通常エンカウント(ボス以外)には進行段階に応じたゴールド倍率を掛け、
     // 装備更新ペースに収入を追従させる(economy.ts参照)。ボス戦は報酬が
     // 固定設計のため倍率を掛けない(全敵がboss/final_bossを持たない時のみ適用)。

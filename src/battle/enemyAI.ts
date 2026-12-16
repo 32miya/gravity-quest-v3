@@ -32,6 +32,17 @@ export function enemyActionCount(def: MonsterDef, rng: () => number = Math.rando
   return 1;
 }
 
+// high_escape_rate(はぐれメタル系の「逃げる」)の逃走確率。
+export const ENEMY_ESCAPE_RATE = 0.5;
+
+// 手番開始時に敵が戦闘から逃走するか判定する。
+// high_escape_rate特性を持つ敵のみ、ENEMY_ESCAPE_RATEの確率で逃走する。
+// 逃走した敵は経験値・ゴールドを一切落とさない(呼び出し側で報酬を加算しない)。
+export function enemyTriesToEscape(def: MonsterDef, rng: () => number = Math.random): boolean {
+  if (!(def.traits ?? []).includes('high_escape_rate')) return false;
+  return rng() < ENEMY_ESCAPE_RATE;
+}
+
 // double_attack / multiple_attacks は「通常攻撃を複数回」行う特性。
 // これらの敵は各アクションで特殊行動(ブレス・呪文等)を選ばず、必ず通常攻撃になる。
 // 一方 two_actions / three_actions は各アクションで特殊行動を選びうる(decideEnemyActionに委ねる)。
