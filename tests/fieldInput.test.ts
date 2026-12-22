@@ -62,3 +62,20 @@ describe('フィールドメニューの重なるウィンドウ(DQ4風)', () =>
     expect(FIELD_SRC).toMatch(/isActive \? 0\.9 : 0\.78/);
   });
 });
+
+describe('そうびコマンドのウィンドウ起動(回帰)', () => {
+  it('toggleEquipMenuの早期returnガードにlistMenuOpenを含めない', () => {
+    // フィールドメニューの「そうび」選択はlistMenuが開いたまま呼ばれるため、
+    // listMenuOpenをguardに入れると装備ウィンドウが開けなくなる(今回のバグ)。
+    const m = FIELD_SRC.match(/private toggleEquipMenu\(\)[\s\S]*?this\.renderEquipMenu\(\);/);
+    expect(m, 'toggleEquipMenu本体').not.toBeNull();
+    const body = m![0];
+    expect(body).toMatch(/if \(this\.messageBox \|\| this\.inShop \|\| this\.isMoving\) return;/);
+    expect(body).not.toMatch(/\|\| this\.listMenuOpen\) return;/);
+  });
+
+  it('親のフィールドメニューを閉じてから装備ウィンドウを開く', () => {
+    const m = FIELD_SRC.match(/private toggleEquipMenu\(\)[\s\S]*?this\.renderEquipMenu\(\);/);
+    expect(m![0]).toMatch(/if \(this\.listMenuOpen\) this\.closeListMenu\(\);/);
+  });
+});

@@ -43,3 +43,24 @@ describe('つよさ画面(DQ4風・画面中央)', () => {
     expect(FIELD_SRC).toMatch(/this\.statusWindowOpen\) return;/);
   });
 });
+
+describe('つよさ画面の仲間切り替え(◀▶/←→)', () => {
+  it('switchStatusMemberで前後のメンバーに切り替える(循環)', () => {
+    expect(FIELD_SRC).toContain('private switchStatusMember(');
+    // (index + dir + n) % n で負方向も循環すること。
+    expect(FIELD_SRC).toMatch(/this\.statusMemberIndex \+ dir \+ n\) % n/);
+  });
+
+  it('←→キーはステータス表示中にメンバー切り替えへ割り当てられる', () => {
+    expect(FIELD_SRC).toMatch(/keydown-LEFT[\s\S]*?this\.statusWindowOpen \? this\.switchStatusMember\(-1\)/);
+    expect(FIELD_SRC).toMatch(/keydown-RIGHT[\s\S]*?this\.statusWindowOpen \? this\.switchStatusMember\(1\)/);
+  });
+
+  it('複数人いるとき名前の左右に◀▶を表示する', () => {
+    expect(FIELD_SRC).toMatch(/canSwitch \? `◀ \$\{m\.name\} ▶`/);
+  });
+
+  it('1人のときは切り替えしない(no-op)', () => {
+    expect(FIELD_SRC).toMatch(/if \(n <= 1\) return;/);
+  });
+});

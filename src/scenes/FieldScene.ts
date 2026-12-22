@@ -243,8 +243,8 @@ export class FieldScene extends Phaser.Scene {
         'keydown-DOWN',
         () => (this.listMenuOpen ? this.moveListMenu(1) : this.inShop ? this.moveShopCursor(1) : this.equipMenuOpen ? this.moveEquipCursor(1) : this.tryMove(0, 1))
       );
-      keyboard.on('keydown-LEFT', () => (this.cardHoldOpen ? this.moveCardHoldCursor(-1) : this.tryMove(-1, 0)));
-      keyboard.on('keydown-RIGHT', () => (this.cardHoldOpen ? this.moveCardHoldCursor(1) : this.tryMove(1, 0)));
+      keyboard.on('keydown-LEFT', () => (this.statusWindowOpen ? this.switchStatusMember(-1) : this.cardHoldOpen ? this.moveCardHoldCursor(-1) : this.tryMove(-1, 0)));
+      keyboard.on('keydown-RIGHT', () => (this.statusWindowOpen ? this.switchStatusMember(1) : this.cardHoldOpen ? this.moveCardHoldCursor(1) : this.tryMove(1, 0)));
       keyboard.on(
         'keydown-ENTER',
         () =>
@@ -2447,26 +2447,44 @@ export class FieldScene extends Phaser.Scene {
   // ラベルと値を揃えて表示する。
   private statusWindowOpen = false;
   private statusWindowObjects: Phaser.GameObjects.GameObject[] = [];
+  private statusMemberIndex = 0;
 
   private openStatusView(): void {
     const state = GameState.instance;
     this.openListMenu([...state.party.map((m) => m.name), 'やめる'], (idx) => {
       if (idx >= state.party.length) return;
-      this.showStatusWindow(state.party[idx]);
+      this.statusMemberIndex = idx;
+      this.showStatusWindow();
     });
   }
 
-  // DQ4風ステータスウィンドウを画面中央に表示する。
-  private showStatusWindow(m: PartyMember): void {
+  // つよさ画面で◀▶(←→キー)により他のパーティメンバーへ順番に切り替える。
+  private switchStatusMember(dir: number): void {
+    const n = GameState.instance.party.length;
+    if (n <= 1) return;
+    this.statusMemberIndex = (this.statusMemberIndex + dir + n) % n;
+    AudioManager.playSe(this, 'cursor');
+    this.statusWindowObjects.forEach((o) => o.destroy());
+    this.statusWindowObjects = [];
+    this.showStatusWindow();
+  }
+
+  // DQ4風ステータスウィンドウを画面中央に表示する(statusMemberIndexの1人)。
+  private showStatusWindow(): void {
     const { width, height } = this.scale;
+    const state = GameState.instance;
+    const m = state.party[this.statusMemberIndex];
+    const canSwitch = state.party.length > 1;
     this.statusWindowOpen = true;
     const eq = (id: string | null) => (id ? ITEMS[id]?.name ?? '？' : 'なし');
     const nextReq = reqExpForLevel(m.level + 1);
     const toNext = Math.max(0, nextReq - m.exp);
 
     // (ラベル, 値) の行。ラベルのみ(見出し)や空行は値を空にする。
+    // 複数人いるときは名前の左右に◀▶を付け、←→キーで切り替えられることを示す。
+    const nameLabel = canSwitch ? `◀ ${m.name} ▶` : `${m.name}`;
     const rows: [string, string][] = [
-      [`${m.name}`, `Lv ${m.level}`],
+      [nameLabel, `Lv ${m.level}`],
       ['しょくぎょう', m.job],
       ['', ''],
       ['ＨＰ', `${m.hp} / ${m.maxHp}`],
@@ -2527,9 +2545,10 @@ export class FieldScene extends Phaser.Scene {
         );
       }
     });
+    const footer = canSwitch ? '◀ ▶ なかま きりかえ　／　Ａで とじる' : '▼ Ａで とじる';
     this.statusWindowObjects.push(
       this.add
-        .text(cx, cy + winH / 2 - 18, '▼ Ａで とじる', { fontSize: '12px', color: '#9a9a9a' })
+        .text(cx, cy + winH / 2 - 18, footer, { fontSize: '12px', color: '#9a9a9a' })
         .setOrigin(0.5)
         .setScrollFactor(0)
         .setDepth(151)
@@ -2561,7 +2580,12 @@ export class FieldScene extends Phaser.Scene {
       this.closeEquipMenu();
       return;
     }
-    if (this.messageBox || this.inShop || this.isMoving || this.listMenuOpen) return;
+    // 注意: フィールドメニューの「そうび」選択はconfirmListMenu内でリストメニューが
+    // 開いたまま呼ばれる(選択直後にcloseListMenuで閉じられる)。そのためここで
+    // listMenuOpenをguardに入れると装備ウィンドウが開けなくなる(入れない)。
+    if (this.messageBox || this.inShop || this.isMoving) return;
+    // 親のフィールドメニューが残っていれば閉じてから装備ウィンドウを開く。
+    if (this.listMenuOpen) this.closeListMenu();
     this.equipMenuOpen = true;
     this.equipStage = 'member';
     this.equipMemberIndex = 0;
