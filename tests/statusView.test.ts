@@ -63,4 +63,13 @@ describe('つよさ画面の仲間切り替え(◀▶/←→)', () => {
   it('1人のときは切り替えしない(no-op)', () => {
     expect(FIELD_SRC).toMatch(/if \(n <= 1\) return;/);
   });
+
+  it('閉じたときにメンバー選択リストを再表示しない(A/Bで確実に閉じる)', () => {
+    // closeStatusWindow本体がopenStatusViewを呼ぶと、A/Bで閉じても即リストが
+    // 再表示され「閉じられない」不具合になる。本体にopenStatusViewが無いこと。
+    const m = FIELD_SRC.match(/private closeStatusWindow\(\): void \{[\s\S]*?\n  \}/);
+    expect(m, 'closeStatusWindow本体').not.toBeNull();
+    expect(m![0]).not.toContain('openStatusView');
+    expect(m![0]).toContain('this.statusWindowOpen = false');
+  });
 });

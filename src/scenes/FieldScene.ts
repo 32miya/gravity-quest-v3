@@ -2545,7 +2545,7 @@ export class FieldScene extends Phaser.Scene {
         );
       }
     });
-    const footer = canSwitch ? '◀ ▶ なかま きりかえ　／　Ａで とじる' : '▼ Ａで とじる';
+    const footer = canSwitch ? '十字キー ◀▶ で なかま きりかえ　／　Ａ・Ｂで とじる' : 'Ａ・Ｂで とじる';
     this.statusWindowObjects.push(
       this.add
         .text(cx, cy + winH / 2 - 18, footer, { fontSize: '12px', color: '#9a9a9a' })
@@ -2555,12 +2555,15 @@ export class FieldScene extends Phaser.Scene {
     );
   }
 
-  // ステータスウィンドウを閉じ、メンバー選択に戻る(続けて他のキャラを見られる)。
+  // ステータスウィンドウを閉じてフィールドへ戻る。
+  // 以前はメンバー選択リストを再表示していたが、◀▶(十字キー左右)で仲間を
+  // 切り替えられるようになったため、A/Bで閉じたらそのままフィールドへ戻す
+  // (再表示するとA/Bを押しても閉じられないように見える不具合になっていた)。
   private closeStatusWindow(): void {
     this.statusWindowOpen = false;
     this.statusWindowObjects.forEach((o) => o.destroy());
     this.statusWindowObjects = [];
-    this.openStatusView();
+    AudioManager.playSe(this, 'cancel');
   }
 
   // ── 装備メニュー ──────────────────────────────────────────────
