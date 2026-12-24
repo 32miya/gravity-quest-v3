@@ -176,6 +176,9 @@ export class BootScene extends Phaser.Scene {
     this.load.image('tileimg_grass', assetUrl('assets/tiles/grass.png'));
     this.load.image('tileimg_water', assetUrl('assets/tiles/water.png'));
     this.load.image('tileimg_lava', assetUrl('assets/tiles/lava.png'));
+    this.load.image('tileimg_mountain', assetUrl('assets/tiles/mountain.png'));
+    this.load.image('tileimg_high_mountain', assetUrl('assets/tiles/high_mountain.png'));
+    this.load.image('tileimg_forest', assetUrl('assets/tiles/forest.png'));
   }
 
   create(): void {
