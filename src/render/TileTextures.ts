@@ -388,6 +388,7 @@ export const TILE_IMAGE_OVERRIDES: Record<number, string> = {
   [TILE.MOUNTAIN]: 'tileimg_mountain',
   [TILE.HIGH_MOUNTAIN]: 'tileimg_high_mountain',
   [TILE.FOREST]: 'tileimg_forest',
+  [TILE.DESERT]: 'tileimg_desert',
 };
 
 /** BootSceneから一度だけ呼び、対応する全タイルIDにつきVARIANTS枚のテクスチャを焼く */
