@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gravity Quest v4 — フィールドマップチップ一覧</title>
+<style>
+  :root { --cell: 84px; }
+  body { margin:0; background:#12131a; color:#e8e8f0; font-family:"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif; padding:24px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  h2 { font-size:16px; margin:28px 0 10px; border-left:5px solid #ffe080; padding-left:10px; color:#ffe080; }
+  p.note { color:#9aa0b0; font-size:12px; margin:2px 0 14px; line-height:1.6; }
+  .grid { display:flex; flex-wrap:wrap; gap:14px; }
+  .card { background:#1d1f2b; border:1px solid #30323f; border-radius:8px; padding:10px; width:150px; }
+  .card.wide { width:auto; }
+  .name { font-size:13px; font-weight:bold; margin:0 0 2px; }
+  .meta { font-size:11px; color:#9aa0b0; margin:0 0 8px; line-height:1.5; }
+  .vars { display:flex; gap:6px; align-items:flex-end; }
+  canvas { width:96px; height:96px; image-rendering:pixelated; background:#000; border-radius:4px; }
+  .tag { display:inline-block; font-size:10px; padding:1px 6px; border-radius:10px; margin-right:4px; }
+  .tag.pass { background:#1b5e20; color:#c8f0c8; }
+  .tag.solid { background:#5e1b1b; color:#f0c8c8; }
+  .tag.field { background:#1b3a5e; color:#c8dcf0; }
+  .alt .card { background:#232130; border-color:#4a3f5e; }
+  .altlabel { font-size:11px; color:#ffd0a0; text-align:center; margin-top:4px; }
+  .legend { font-size:12px; color:#9aa0b0; }
+</style>
+</head>
+<body>
+<h1>Gravity Quest v4 — フィールドマップチップ一覧（グラフィック込み）</h1>
+<p class="note">
+  現在ゲーム内で使われている手続き描画タイル（<code>src/render/TileTextures.ts</code> の描画ロジックをそのまま再現）を
+  実寸32pxから拡大表示しています。各タイルは座標により3バリエーション（v0/v1/v2）から選ばれます。<br>
+  <span class="tag pass">通行可</span><span class="tag solid">通行不可</span><span class="tag field">フィールド地形</span>
+  — 通行可否は「フィールド系マップ(map_field_*)」基準。森・山はフィールドでは通行可、町/城/ダンジョンでは壁扱い。
+</p>
+
+<h2>■ フィールド地形タイル（現行）</h2>
+<div class="grid" id="field"></div>
+
+<h2>■ 建物・ダンジョン・内装タイル（現行）</h2>
+<div class="grid" id="building"></div>
+
+<h2>★ 代替候補（草原・山・村・町・森・水・砂漠）</h2>
+<p class="note">「用意したものと違う」とのことなので、差し替え候補を複数スタイルで提示します。採用したいものを番号で教えてください（例:「草原はA、山はC」）。これらは提案デザインで、まだゲームには組み込んでいません。</p>
+<div class="alt" id="alts"></div>
+
+<script>
+// ───────── Phaser Graphics 相当のヘルパー ─────────
+const T = 32;
+function col(n){ if (typeof n === 'string') return n; return '#'+((n>>>0)&0xffffff).toString(16).padStart(6,'0'); }
+function F(ctx,c,a=1){ ctx.globalAlpha=a; ctx.fillStyle=col(c); }
+function S(ctx,w,c,a=1){ ctx.globalAlpha=a; ctx.lineWidth=w; ctx.strokeStyle=col(c); }
+function rect(ctx,x,y,w,h){ ctx.fillRect(x,y,w,h); }
+function circ(ctx,x,y,r){ ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill(); }
+function tri(ctx,x1,y1,x2,y2,x3,y3){ ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.lineTo(x3,y3); ctx.closePath(); ctx.fill(); }
+function elli(ctx,x,y,w,h){ ctx.beginPath(); ctx.ellipse(x,y,w/2,h/2,0,0,7); ctx.fill(); }
+function sRect(ctx,x,y,w,h){ ctx.strokeRect(x,y,w,h); }
+function lineB(ctx,x1,y1,x2,y2){ ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke(); }
+function pts(ctx,ps){ ctx.beginPath(); ps.forEach((p,i)=> i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)); ctx.closePath(); ctx.fill(); }
+function seededRand(seed){ let s=seed>>>0; return ()=>{ s=(s*1664525+1013904223)>>>0; return s/0xffffffff; }; }
+
+// ───────── 現行タイル（TileTextures.ts の移植） ─────────
+function grass(ctx,r){ const sh=['#50b830','#5ccc3c','#58c434']; F(ctx,sh[Math.floor(r()*sh.length)],1); rect(ctx,0,0,T,T);
+  F(ctx,0x0a5000,0.45); for(let i=0;i<20;i++) rect(ctx,Math.floor(r()*T),Math.floor(r()*T),1,1);
+  F(ctx,0x82f03c,0.3); for(let i=0;i<8;i++) rect(ctx,Math.floor(r()*(T-2))+1,Math.floor(r()*(T-2))+1,2,2);
+  if(r()<0.15){ F(ctx,0xfff8b0,1); rect(ctx,Math.floor(r()*(T-6))+3,Math.floor(r()*(T-6))+3,3,3);} }
+function tallGrass(ctx,r){ F(ctx,0x2c8018,1); rect(ctx,0,0,T,T); F(ctx,0x1c5c0c,0.5); for(let i=0;i<10;i++) rect(ctx,Math.floor(r()*T),Math.floor(r()*T),1,1);
+  S(ctx,1.5,0x4cae28,0.9); for(let i=0;i<14;i++){ const bx=1+r()*(T-2), by=6+r()*(T-8); ctx.beginPath(); ctx.moveTo(bx,by+8); ctx.lineTo(bx+(r()-0.5)*4,by); ctx.stroke(); } }
+function forest(ctx,r){ F(ctx,0x1c5c0c,1); rect(ctx,0,0,T,T); F(ctx,0x053c00,0.5); for(let i=0;i<12;i++) rect(ctx,Math.floor(r()*T),Math.floor(r()*T),1,1);
+  const sets=[[[9,25,12],[26,22,13],[16,29,10]],[[6,27,10],[22,21,13],[32,27,9],[17,29,8]],[[11,24,13],[29,24,12],[20,31,9]]];
+  const trees=sets[Math.floor(r()*sets.length)];
+  for(const [tx,ty,tr] of trees){ F(ctx,0x000000,0.3); circ(ctx,tx+2,ty+3,tr); F(ctx,0x4a2a08,1); rect(ctx,tx-1,ty+tr-3,3,5);
+    F(ctx,0x155208,1); circ(ctx,tx,ty,tr); F(ctx,0x1e6a0c,1); circ(ctx,tx-1,ty-2,tr-2); F(ctx,0x287a12,1); circ(ctx,tx-2,ty-3,tr-4); } }
+function mountain(ctx,r,high){ if(high){ F(ctx,0x3c3a50,1); rect(ctx,0,0,T,T); F(ctx,0x645f82,0.3); for(let i=0;i<12;i++) rect(ctx,Math.floor(r()*T),Math.floor(r()*T),2,1);}
+  else{ F(ctx, r()<0.5?0x48aa28:0x52b830,1); rect(ctx,0,0,T,T);}
+  const peaks= high? [{cx:T*0.2,top:T*0.26,hw:T*0.24,bot:T*0.92},{cx:T*0.82,top:T*0.23,hw:T*0.24,bot:T*0.9},{cx:T*0.5,top:T*0.03,hw:T*0.47,bot:T}]
+                   : [{cx:T*0.32,top:T*0.08,hw:T*0.3,bot:T},{cx:T*0.72,top:T*0.16,hw:T*0.28,bot:T}];
+  for(const {cx,top,hw,bot} of peaks){ F(ctx, high?0x58556c:0x8a8068,1); tri(ctx,cx-hw,bot,cx,top,cx,bot); F(ctx, high?0x726f88:0x9a907a,1); tri(ctx,cx,top,cx+hw,bot,cx,bot);
+    const sh=(bot-top)*(high?0.29:0.22); F(ctx,0xdce0f0,1); tri(ctx,cx-sh,top+sh,cx,top,cx+sh,top+sh); } }
+function lava(ctx,r){ F(ctx,0x1c1414,1); rect(ctx,0,0,T,T); F(ctx,0x3c140a,0.5); for(let i=0;i<10;i++) rect(ctx,Math.floor(r()*T),Math.floor(r()*T),3,2);
+  S(ctx,2,0xffcf40,1); ctx.beginPath(); ctx.moveTo(T*0.05,T*(0.3+r()*0.2)); ctx.lineTo(T*0.4,T*(0.55+r()*0.15)); ctx.lineTo(T*0.7,T*(0.35+r()*0.2)); ctx.lineTo(T*0.95,T*(0.6+r()*0.15)); ctx.stroke();
+  F(ctx,0xff8c14,0.7); circ(ctx,T*0.3,T*0.7,2.2); circ(ctx,T*0.68,T*0.25,1.6); }
+function water(ctx,r){ F(ctx,0x1878d8,1); rect(ctx,0,0,T,T); F(ctx,0x2090e8,1); rect(ctx,0,5+Math.floor(r()*3),T,7); F(ctx,0x28a8f8,1); rect(ctx,2,13+Math.floor(r()*3),T-4,6); F(ctx,0xffffff,0.5); rect(ctx,2+Math.floor(r()*8),5,10,2); }
+function desert(ctx,r){ const sh=[0xc4ba6c,0xd0c47e,0xc8be78]; F(ctx,sh[Math.floor(r()*sh.length)],1); rect(ctx,0,0,T,T); F(ctx,0xb4a028,0.35); for(let i=0;i<12;i++) rect(ctx,Math.floor(r()*T),Math.floor(r()*T),1,1); F(ctx,0xfff0b4,0.2); for(let i=0;i<5;i++) rect(ctx,Math.floor(r()*(T-2))+1,Math.floor(r()*(T-2))+1,2,2); }
+function townWall(ctx,r){ F(ctx,0x404040,1); rect(ctx,0,0,T,T); const br=[0x787878,0x6e6e6e,0x747474,0x666666,0x717171];
+  for(let row=0;row<4;row++){ const off=(row%2)*8, by=row*8+1; for(let c=-1;c<=2;c++){ const bx=c*16+off, x1=Math.max(0,bx), x2=Math.min(T,bx+14); if(x2<=x1) continue;
+    const bc=br[Math.floor(r()*4+row*2+c+8)%5]; F(ctx,bc,1); rect(ctx,x1,by,x2-x1,6); F(ctx,0xffffff,0.15); rect(ctx,x1,by,x2-x1,1); F(ctx,0x000000,0.18); rect(ctx,x1,by+5,x2-x1,1); } } }
+function stoneFloor(ctx,r){ const pc=[0x6b3a1f,0x7a4428,0x5e3018,0x724020], pl=4, ph=Math.floor(T/pl);
+  for(let p=0;p<pl;p++){ const c=pc[(p+Math.floor(r()*2))%pc.length]; F(ctx,c,1); rect(ctx,0,p*ph,T,ph-1);
+    const gc=2+Math.floor(r()*3); for(let n=0;n<gc;n++){ const gx=Math.floor(r()*(T-4))+2; F(ctx,0x000000,0.12); rect(ctx,gx,p*ph,1,ph-1);} F(ctx,0xffffff,0.07); rect(ctx,0,p*ph,T,1);}
+  S(ctx,1,0x2a1008,0.8); for(let p=1;p<pl;p++) lineB(ctx,0,p*ph-1,T,p*ph-1); }
+function carpet(ctx){ F(ctx,0x8c0c0c,1); rect(ctx,0,0,T,T); F(ctx,0x280000,0.42); for(let i=1;i<T;i+=3) rect(ctx,i,0,1,T); S(ctx,1.8,0xc89800,1); sRect(ctx,2,2,T-4,T-4); F(ctx,0xdca000,0.35); pts(ctx,[{x:T/2,y:4},{x:T-4,y:T/2},{x:T/2,y:T-4},{x:4,y:T/2}]); }
+function castleWall(ctx,r){ F(ctx,0x8c8874,1); rect(ctx,0,0,T,T); const sh=[0x9a9684,0x828068,0x8e8a76];
+  for(let row=0;row<4;row++){ const off=(row%2)*8; for(let c=-1;c<=2;c++){ const bx=Math.max(0,c*16+off), bx2=Math.min(T,c*16+off+14); if(bx2<=bx) continue; F(ctx,sh[Math.floor(r()*sh.length)],1); rect(ctx,bx,row*8+1,bx2-bx,6);} } }
+function pillar(ctx){ F(ctx,0x585858,1); rect(ctx,0,0,T,T); F(ctx,0xb0aa98,1); rect(ctx,T*0.28,0,T*0.44,T); F(ctx,0x8c8674,1); rect(ctx,T*0.28,0,T*0.1,T); F(ctx,0x706a58,1); rect(ctx,T*0.2,0,T*0.6,T*0.1); rect(ctx,T*0.2,T*0.9,T*0.6,T*0.1); }
+function flowerBed(ctx,r){ F(ctx,0x2a5c18,1); rect(ctx,0,0,T,T); const pe=[0xe85878,0xf0c020,0xf0f0f0,0xd868c8]; for(let i=0;i<7;i++){ F(ctx,pe[Math.floor(r()*pe.length)],1); circ(ctx,3+r()*(T-6),3+r()*(T-6),2.2);} }
+function counter(ctx){ F(ctx,0x8a5a2c,1); rect(ctx,0,0,T,T); F(ctx,0xa8763c,1); rect(ctx,0,0,T,T*0.3); S(ctx,1,0x5c3a18,1); sRect(ctx,0.5,0.5,T-1,T-1); }
+function door(ctx,c){ F(ctx,0x2c2c2c,1); rect(ctx,0,0,T,T); F(ctx,c,1); rect(ctx,T*0.15,T*0.1,T*0.7,T*0.85); F(ctx,0xffffff,0.25); rect(ctx,T*0.15,T*0.1,T*0.7,T*0.12); }
+function stairs(ctx,down){ F(ctx,0x605850,1); rect(ctx,0,0,T,T); const st=4; for(let i=0;i<st;i++){ const t=down?i:st-1-i; F(ctx, t%2===0?0x847a68:0x746a58,1); rect(ctx,0,(T/st)*i,T,T/st-1);} }
+function whirlpool(ctx,r){ F(ctx,0x1058a0,1); rect(ctx,0,0,T,T); S(ctx,2,0x60c0f0,0.8); for(let rr=4;rr<T/2;rr+=4){ ctx.beginPath(); ctx.arc(T/2,T/2,rr,r()*Math.PI*2,r()*Math.PI*2+Math.PI*1.4); ctx.stroke(); } }
+function treeOverlay(ctx,r){ grass(ctx,seededRand(99)); // 地面は草
+  F(ctx,0x000000,0.3); elli(ctx,T*0.5,T*0.85,T*0.5,T*0.18); F(ctx,0x4a2a08,1); rect(ctx,T*0.44,T*0.55,T*0.12,T*0.3);
+  F(ctx,0x155208,1); circ(ctx,T*0.5,T*0.42,T*0.3); F(ctx,0x1e6a0c,1); circ(ctx,T*0.44,T*0.36,T*0.22); F(ctx,0x287a12,1); circ(ctx,T*0.4,T*0.3,T*0.14); }
+
+// ───────── 代替候補（提案デザイン） ─────────
+function altGrassA(ctx){ // 明るいチェッカー芝
+  for(let y=0;y<T;y+=8) for(let x=0;x<T;x+=8){ F(ctx, ((x+y)/8)%2? 0x6ad24a:0x5cc63c,1); rect(ctx,x,y,8,8);}
+  S(ctx,1,0x3a9a26,0.6); for(let i=0;i<10;i++){ const x=4+(i*7)%T, y=5+(i*11)%T; lineB(ctx,x,y+3,x,y);} }
+function altGrassB(ctx,r){ // 濃淡ドット芝（細かめ）
+  F(ctx,0x4fb734,1); rect(ctx,0,0,T,T);
+  F(ctx,0x3d9a26,0.6); for(let i=0;i<34;i++) rect(ctx,Math.floor(r()*T),Math.floor(r()*T),1,1);
+  F(ctx,0x7ee05a,0.55); for(let i=0;i<24;i++) rect(ctx,Math.floor(r()*T),Math.floor(r()*T),1,1); }
+function altGrassC(ctx){ // DQ風二色ストライプ芝
+  F(ctx,0x58c63c,1); rect(ctx,0,0,T,T); F(ctx,0x48b030,1); for(let y=4;y<T;y+=8) rect(ctx,0,y,T,4);
+  F(ctx,0x86ec60,0.5); for(let y=2;y<T;y+=8) for(let x=2;x<T;x+=8) rect(ctx,x,y,2,2); }
+function altMountainA(ctx){ // 茶色の岩山＋雪
+  F(ctx,0x5aa636,1); rect(ctx,0,0,T,T); const P=[{cx:T*0.5,top:3,hw:T*0.44,bot:T}];
+  for(const p of P){ F(ctx,0x8a6a44,1); tri(ctx,p.cx-p.hw,p.bot,p.cx,p.top,p.cx,p.bot); F(ctx,0xa6855a,1); tri(ctx,p.cx,p.top,p.cx+p.hw,p.bot,p.cx,p.bot);
+    F(ctx,0xffffff,1); tri(ctx,p.cx-7,p.top+8,p.cx,p.top,p.cx+7,p.top+8); } }
+function altMountainB(ctx){ // 灰色の三連峰
+  F(ctx,0x55b038,1); rect(ctx,0,0,T,T);
+  const P=[{cx:7,top:11,hw:8},{cx:25,top:9,hw:8},{cx:16,top:3,hw:12}];
+  for(const p of P){ F(ctx,0x7d7a86,1); tri(ctx,p.cx-p.hw,T,p.cx,p.top,p.cx,T); F(ctx,0x9a97a4,1); tri(ctx,p.cx,p.top,p.cx+p.hw,T,p.cx,T);
+    F(ctx,0xe6e8f4,1); tri(ctx,p.cx-4,p.top+5,p.cx,p.top,p.cx+4,p.top+5); } }
+function altMountainC(ctx,r){ // ごつごつ岩肌
+  F(ctx,0x6b6456,1); rect(ctx,0,0,T,T); F(ctx,0x847c6a,1); tri(ctx,0,T,T*0.5,4,T,T); F(ctx,0x565044,0.6); for(let i=0;i<14;i++) rect(ctx,Math.floor(r()*T),Math.floor(r()*T),2,2); F(ctx,0xffffff,0.9); tri(ctx,T*0.5-5,9,T*0.5,4,T*0.5+5,9); }
+function houseRed(ctx){ // 村:赤茶わらぶき屋根の家
+  grass(ctx,seededRand(7)); F(ctx,0x000000,0.25); elli(ctx,T*0.5,T*0.9,T*0.6,T*0.14);
+  F(ctx,0xd8c8a0,1); rect(ctx,T*0.22,T*0.5,T*0.56,T*0.38); // 壁
+  F(ctx,0x6b3a1f,1); rect(ctx,T*0.44,T*0.66,T*0.14,T*0.22); // ドア
+  F(ctx,0xb5542a,1); tri(ctx,T*0.14,T*0.5,T*0.5,T*0.2,T*0.86,T*0.5); // 屋根
+  F(ctx,0x8f3c1c,1); tri(ctx,T*0.5,T*0.2,T*0.86,T*0.5,T*0.5,T*0.5); }
+function houseBlue(ctx){ // 町:青屋根のレンガ家
+  stoneFloor&&0; F(ctx,0x6a6a6a,1); rect(ctx,0,0,T,T);
+  F(ctx,0xc9c2b2,1); rect(ctx,T*0.18,T*0.46,T*0.64,T*0.44); // 壁
+  F(ctx,0x2c6aa8,1); tri(ctx,T*0.1,T*0.46,T*0.5,T*0.16,T*0.9,T*0.46); // 青屋根
+  F(ctx,0x1f4e7e,1); tri(ctx,T*0.5,T*0.16,T*0.9,T*0.46,T*0.5,T*0.46);
+  F(ctx,0xf0d878,1); rect(ctx,T*0.3,T*0.56,T*0.12,T*0.12); rect(ctx,T*0.58,T*0.56,T*0.12,T*0.12); // 窓
+  F(ctx,0x5c3a18,1); rect(ctx,T*0.44,T*0.7,T*0.12,T*0.2); }
+function towerStone(ctx){ // 町/城:石造りの塔
+  grass(ctx,seededRand(3)); F(ctx,0x9a9684,1); rect(ctx,T*0.3,T*0.2,T*0.4,T*0.7);
+  F(ctx,0x7c7868,1); for(let y=T*0.26;y<T*0.9;y+=6) rect(ctx,T*0.3,y,T*0.4,1);
+  F(ctx,0x8a3030,1); tri(ctx,T*0.24,T*0.22,T*0.5,T*0.02,T*0.76,T*0.22); // 円錐屋根
+  F(ctx,0x3a2a18,1); rect(ctx,T*0.44,T*0.66,T*0.12,T*0.24); // 入口
+  F(ctx,0x203050,1); rect(ctx,T*0.42,T*0.36,T*0.16,T*0.12); } // 窓
+function forestAlt(ctx){ // 丸い木が整列した森
+  F(ctx,0x1f6a12,1); rect(ctx,0,0,T,T);
+  const c=[[8,9],[23,8],[16,20],[6,23],[25,23]];
+  for(const [x,y] of c){ F(ctx,0x0f4a08,0.4); circ(ctx,x+1,y+2,6); F(ctx,0x2a8a18,1); circ(ctx,x,y,6); F(ctx,0x3ba626,1); circ(ctx,x-1,y-1,4);} }
+function waterAlt(ctx){ // 波ドットの水
+  F(ctx,0x1c74d0,1); rect(ctx,0,0,T,T); F(ctx,0x2f93ec,1); for(let y=3;y<T;y+=8) rect(ctx,0,y,T,4);
+  S(ctx,1.5,0xbfe6ff,0.9); for(let y=6;y<T;y+=8){ ctx.beginPath(); for(let x=0;x<=T;x+=8){ const yy=y+((x/8)%2?2:-2); x?ctx.lineTo(x,yy):ctx.moveTo(x,yy);} ctx.stroke(); } }
+function desertAlt(ctx){ // 砂丘ラインの砂漠
+  F(ctx,0xdcc884,1); rect(ctx,0,0,T,T); S(ctx,2,0xc2a85a,0.8);
+  for(let y=8;y<T;y+=9){ ctx.beginPath(); ctx.moveTo(0,y); ctx.quadraticCurveTo(T/2,y-6,T,y); ctx.stroke(); }
+  F(ctx,0xfff0c0,0.4); for(let i=0;i<6;i++) rect(ctx,(i*7)%T,(i*5)%T,2,1); }
+
+// ───────── レンダリング ─────────
+const SC=3; // 内部解像度を3倍(96px)にして拡大描画し、スクショのにじみ/黒化を防ぐ
+function makeCanvas(drawFn, seed){ const c=document.createElement('canvas'); c.width=T*SC; c.height=T*SC; const ctx=c.getContext('2d'); ctx.imageSmoothingEnabled=false; ctx.scale(SC,SC); drawFn(ctx, seededRand(seed)); return c; }
+function variantCanvases(id, fn){ const wrap=document.createElement('div'); wrap.className='vars';
+  for(let v=0;v<3;v++){ wrap.appendChild(makeCanvas((ctx,r)=>fn(ctx,r), id*1000+v*37+7)); } return wrap; }
+function card(parent, name, meta, tags, varsEl){ const d=document.createElement('div'); d.className='card';
+  d.innerHTML=`<div class="name">${name}</div><div class="meta">${tags} ${meta}</div>`; d.appendChild(varsEl); parent.appendChild(d); }
+const PASS='<span class="tag pass">通行可</span>', SOLID='<span class="tag solid">通行不可</span>', FIELD='<span class="tag field">地形</span>';
+
+const fieldTiles=[
+  {id:11,name:'草原 (GRASS)',meta:'フィールドの基本地面',tags:FIELD+PASS,fn:(c,r)=>grass(c,r)},
+  {id:12,name:'深い草 (TALL_GRASS)',meta:'エンカウント多めの草むら',tags:FIELD+PASS,fn:(c,r)=>tallGrass(c,r)},
+  {id:19,name:'森 (FOREST)',meta:'フィールドは通行可／町等は壁',tags:FIELD+PASS,fn:(c,r)=>forest(c,r)},
+  {id:20,name:'山 (MOUNTAIN)',meta:'フィールドは通行可／町等は壁',tags:FIELD+PASS,fn:(c,r)=>mountain(c,r,false)},
+  {id:25,name:'高い山 (HIGH_MOUNTAIN)',meta:'常に通行不可',tags:FIELD+SOLID,fn:(c,r)=>mountain(c,r,true)},
+  {id:5,name:'水 (WATER)',meta:'常に通行不可（船未実装）',tags:FIELD+SOLID,fn:(c,r)=>water(c,r)},
+  {id:0,name:'砂漠 (DESERT)',meta:'砂地の地面',tags:FIELD+PASS,fn:(c,r)=>desert(c,r)},
+  {id:26,name:'溶岩 (LAVA)',meta:'常に通行不可',tags:FIELD+SOLID,fn:(c,r)=>lava(c,r)},
+  {id:17,name:'木 (TREE) ※スプライト重ね',meta:'草地の上に木を重ねる扱い・通行不可',tags:SOLID,fn:(c,r)=>treeOverlay(c,r)},
+  {id:18,name:'花壇 (FLOWER_BED)',meta:'装飾・通行不可',tags:SOLID,fn:(c,r)=>flowerBed(c,r)},
+];
+const buildingTiles=[
+  {id:1,name:'町の石壁 (WALL)',meta:'町の建物壁',tags:SOLID,fn:(c,r)=>townWall(c,r)},
+  {id:4,name:'町の石壁2 (WALL2)',meta:'WALLと同デザイン',tags:SOLID,fn:(c,r)=>townWall(c,r)},
+  {id:15,name:'城壁 (CASTLE_WALL)',meta:'城の壁',tags:SOLID,fn:(c,r)=>castleWall(c,r)},
+  {id:16,name:'柱 (PILLAR)',meta:'通行不可',tags:SOLID,fn:(c)=>pillar(c)},
+  {id:10,name:'木の床 (STONE_FLOOR)',meta:'建物内の床',tags:PASS,fn:(c,r)=>stoneFloor(c,r)},
+  {id:9,name:'カーペット (CARPET)',meta:'城・屋内',tags:PASS,fn:(c)=>carpet(c)},
+  {id:2,name:'カウンター (COUNTER)',meta:'店',tags:SOLID,fn:(c)=>counter(c)},
+  {id:6,name:'扉 紫A (PURPLE_A)',meta:'出入口',tags:PASS,fn:(c)=>door(c,0x8040a0)},
+  {id:7,name:'扉 紫B (PURPLE_B)',meta:'出入口',tags:PASS,fn:(c)=>door(c,0xa060c0)},
+  {id:3,name:'扉 黄 (YELLOW)',meta:'出入口',tags:PASS,fn:(c)=>door(c,0xd8c020)},
+  {id:8,name:'ワープ (WARP)',meta:'出入口',tags:PASS,fn:(c)=>door(c,0x40d8c0)},
+  {id:21,name:'下り階段 (STAIRS_DOWN)',meta:'ダンジョン',tags:PASS,fn:(c)=>stairs(c,true)},
+  {id:22,name:'上り階段 (STAIRS_UP)',meta:'ダンジョン',tags:PASS,fn:(c)=>stairs(c,false)},
+  {id:23,name:'渦潮 (WHIRLPOOL)',meta:'海',tags:SOLID,fn:(c,r)=>whirlpool(c,r)},
+];
+fieldTiles.forEach(t=>card(document.getElementById('field'),t.name,t.meta,t.tags,variantCanvases(t.id,t.fn)));
+buildingTiles.forEach(t=>card(document.getElementById('building'),t.name,t.meta,t.tags,variantCanvases(t.id,t.fn)));
+
+// 代替候補
+const altGroups=[
+  {title:'草原の代替候補',items:[['現行',(c)=>grass(c,seededRand(11007))],['A: チェッカー芝',altGrassA],['B: 濃淡ドット芝',(c)=>altGrassB(c,seededRand(5))],['C: DQ風ストライプ',altGrassC]]},
+  {title:'山の代替候補',items:[['現行',(c)=>mountain(c,seededRand(20007),false)],['A: 茶色の岩山',altMountainA],['B: 灰色の三連峰',altMountainB],['C: ごつごつ岩肌',(c)=>altMountainC(c,seededRand(9))]]},
+  {title:'村の代替候補（フィールド上の集落アイコン）',items:[['A: わらぶき屋根の家',houseRed],['B: 石造りの塔',towerStone]]},
+  {title:'町の代替候補（フィールド上の町アイコン）',items:[['現行: 石壁チップ',(c)=>townWall(c,seededRand(1007))],['A: 青屋根の家',houseBlue],['B: 石造りの塔',towerStone]]},
+  {title:'森の代替候補',items:[['現行',(c)=>forest(c,seededRand(19007))],['A: 丸い木が整列',forestAlt]]},
+  {title:'水の代替候補',items:[['現行',(c)=>water(c,seededRand(5007))],['A: 波ドット',waterAlt]]},
+  {title:'砂漠の代替候補',items:[['現行',(c)=>desert(c,seededRand(7))],['A: 砂丘ライン',desertAlt]]},
+];
+const altRoot=document.getElementById('alts');
+for(const g of altGroups){ const h=document.createElement('h2'); h.textContent='▸ '+g.title; h.style.fontSize='14px'; h.style.borderLeftColor='#ffb060'; h.style.color='#ffc890'; altRoot.appendChild(h);
+  const grid=document.createElement('div'); grid.className='grid'; altRoot.appendChild(grid);
+  for(const [label,fn] of g.items){ const d=document.createElement('div'); d.className='card'; const c=document.createElement('canvas'); c.width=T*SC;c.height=T*SC; const ctx=c.getContext('2d'); ctx.imageSmoothingEnabled=false; ctx.scale(SC,SC); fn(ctx);
+    d.appendChild(c); const l=document.createElement('div'); l.className='altlabel'; l.textContent=label; d.appendChild(l); grid.appendChild(d); } }
+</script>
+</body>
+</html>
