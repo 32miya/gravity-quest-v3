@@ -377,6 +377,16 @@ const BUILDERS: Record<number, (scene: Phaser.Scene, key: string, rnd: () => num
   [TILE.WHIRLPOOL]: makeWhirlpoolTexture,
 };
 
+// 手続き描画の代わりに実画像(assets/tiles/*.png)で差し替えるタイル。
+// キーはBootSceneでload.imageした名前(tileimg_<タイルID>)。画像が読み込まれて
+// いればアトラス生成時にその画像を使い、無ければ従来の手続き描画にフォールバックする。
+// お渡しいただいたタイルセット(JPEG)から切り出した32pxの塗りタイルを使用。
+export const TILE_IMAGE_OVERRIDES: Record<number, string> = {
+  [TILE.GRASS]: 'tileimg_grass',
+  [TILE.WATER]: 'tileimg_water',
+  [TILE.LAVA]: 'tileimg_lava',
+};
+
 /** BootSceneから一度だけ呼び、対応する全タイルIDにつきVARIANTS枚のテクスチャを焼く */
 export function generateTileTextures(scene: Phaser.Scene): void {
   Object.entries(BUILDERS).forEach(([tileIdStr, builder]) => {
@@ -449,9 +459,17 @@ export function buildTileAtlas(scene: Phaser.Scene): void {
   if (!canvasTex) throw new Error('タイルセットアトラス用のCanvasTexture生成に失敗しました');
   const ctx = canvasTex.getContext();
   allKeys.forEach((srcKey, i) => {
-    const src = scene.textures.get(srcKey).getSourceImage() as HTMLCanvasElement | HTMLImageElement;
     const cx = (i % cols) * T;
     const cy = Math.floor(i / cols) * T;
+    // この枠が画像差し替え対象のタイルで、かつ画像が読み込まれていれば実画像を描く。
+    const frame = i < frames.length ? frames[i] : null;
+    const overrideKey = frame ? TILE_IMAGE_OVERRIDES[frame.tileId] : undefined;
+    if (overrideKey && scene.textures.exists(overrideKey)) {
+      const img = scene.textures.get(overrideKey).getSourceImage() as HTMLCanvasElement | HTMLImageElement;
+      ctx.drawImage(img, 0, 0, img.width, img.height, cx, cy, T, T);
+      return;
+    }
+    const src = scene.textures.get(srcKey).getSourceImage() as HTMLCanvasElement | HTMLImageElement;
     ctx.drawImage(src, cx, cy);
   });
   canvasTex.refresh();

@@ -6,3 +6,4 @@ dist-single/
 
 # テストカバレッジ
 coverage/
+assets_incoming/raw/

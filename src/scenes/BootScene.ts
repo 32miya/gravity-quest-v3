@@ -169,6 +169,13 @@ export class BootScene extends Phaser.Scene {
     BATTLE_BG_KEYS.forEach((key) => {
       this.load.image(`battle_bg_${key}`, assetUrl(`assets/battle_bg/${key}.${BATTLE_BG_EXT[key] ?? 'jpeg'}`));
     });
+
+    // 地形タイルの実画像差し替え(お渡しのタイルセットから切り出した32pxの塗りタイル)。
+    // buildTileAtlas()がcreate()でこれらを参照する(TILE_IMAGE_OVERRIDES)。
+    // 読み込めない場合は従来の手続き描画にフォールバックするため、無くても動作する。
+    this.load.image('tileimg_grass', assetUrl('assets/tiles/grass.png'));
+    this.load.image('tileimg_water', assetUrl('assets/tiles/water.png'));
+    this.load.image('tileimg_lava', assetUrl('assets/tiles/lava.png'));
   }
 
   create(): void {
