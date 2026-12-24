@@ -86,6 +86,10 @@ export class BattleScene extends Phaser.Scene {
   // メニューウィンドウのスタック。末尾がアクティブ(カーソル操作対象)。
   // サブメニューを push で親の上に重ね、もどる/B で pop して戻る(DQ4風)。
   private menuStack: MenuWindow[] = [];
+  // 対象選択中(chooseTarget)のキャンセル処理。コマンドメニューは選択前に
+  // clearMenu済みのため対象ウィンドウは単層(menuStack長1)になり、通常の
+  // cancelMenu(長>1で発動)では戻れない。これを使ってB/「もどる」でコマンドへ戻す。
+  private targetCancel?: () => void;
   private busy = false;
   private autoStrategy: AutoStrategy | null = null;
 
@@ -275,6 +279,12 @@ export class BattleScene extends Phaser.Scene {
         // さくせん(オート戦闘)の解除に使う。
         if (this.menuStack.length > 1) {
           this.cancelMenu();
+          return;
+        }
+        // 対象選択中(単層ウィンドウ)はBでコマンド選択へ戻る。
+        if (this.targetCancel && !this.busy) {
+          AudioManager.playSe(this, 'cancel');
+          this.targetCancel();
           return;
         }
         if (this.autoStrategy) {
@@ -577,12 +587,13 @@ export class BattleScene extends Phaser.Scene {
       win.texts.forEach((t) => t.destroy());
     });
     this.menuStack = [];
+    this.targetCancel = undefined;
   }
 
   // 複数体が生存している場合のみ、旧版の「どの敵を狙う？」相当の対象選択を挟む。
   // 単体の場合は選ぶまでもないので即座にその1体へ渡す。「さくせん」(オート戦闘)
   // 中は手動選択を挟めないため、残りHPが最も低い敵を狙う(早く倒す簡易AI方針)。
-  private chooseTarget(onChosen: (enemy: EnemyInstance) => void): void {
+  private chooseTarget(onChosen: (enemy: EnemyInstance) => void, onCancel?: () => void): void {
     const alive = this.aliveEnemies();
     if (alive.length <= 1 || this.autoStrategy) {
       const target = this.autoStrategy ? alive.reduce((best, e) => (e.hp < best.hp ? e : best), alive[0]) : alive[0];
@@ -590,15 +601,24 @@ export class BattleScene extends Phaser.Scene {
       return;
     }
     // 対象選択ウィンドウを(まほう/たたかうの)上に重ねて開く。
-    this.pushMenu(
-      alive.map((enemy) => ({
-        label: enemy.displayName,
-        action: () => {
-          this.clearMenu();
-          onChosen(enemy);
-        },
-      }))
-    );
+    const options: MenuOption[] = alive.map((enemy) => ({
+      label: enemy.displayName,
+      action: () => {
+        this.targetCancel = undefined;
+        this.clearMenu();
+        onChosen(enemy);
+      },
+    }));
+    // onCancelがあれば「もどる」とBボタンでコマンド選択へ戻れるようにする。
+    if (onCancel) {
+      this.targetCancel = () => {
+        this.targetCancel = undefined;
+        this.clearMenu();
+        onCancel();
+      };
+      options.push({ label: 'もどる', action: () => this.targetCancel?.() });
+    }
+    this.pushMenu(options);
   }
 
   // ── メインコマンド ──────────────────────────────────────────────
@@ -627,6 +647,7 @@ export class BattleScene extends Phaser.Scene {
     this.chooseTarget((enemy) => {
       this.zenryokuUsed.add(actor);
       this.busy = true;
+      // 以降は実行確定(ここに来るのは対象を選んだときのみ。もどる/Bでは実行しない)。
       const cost = Math.floor(actor.maxHp * 0.15);
       actor.hp = Math.max(0, actor.hp - cost);
       const defMod = enemy.tmpDef > 0 ? 1.5 : enemy.tmpDef < 0 ? 0.5 : 1;
@@ -648,7 +669,7 @@ export class BattleScene extends Phaser.Scene {
       this.punchEnemy(enemy);
       if (result.isCritical) this.playCriticalEffect();
       this.time.delayedCall(900, () => this.afterActorTurn());
-    });
+    }, () => this.showMainMenu(actor));
   }
 
   // 旧版の「さくせん」コマンド(4つの戦略から選ぶとその後は全員がオートで戦う)を移植。
@@ -774,7 +795,7 @@ export class BattleScene extends Phaser.Scene {
       this.punchEnemy(enemy);
       if (result.isCritical) this.playCriticalEffect();
       this.time.delayedCall(800, () => this.afterActorTurn());
-    });
+    }, () => this.showMainMenu(actor));
   }
 
   // 呪文の属性/種別/強さに応じたSEを選ぶ(旧版index.html 2632〜2645行を
@@ -798,7 +819,10 @@ export class BattleScene extends Phaser.Scene {
     // 敵全体(target:'enemies')・味方対象呪文は選択不要。
     const needsTarget = (spell.type === 'attack' && spell.target === 'enemy') || spell.id === 'rukan';
     if (needsTarget) {
-      this.chooseTarget((enemy) => this.executeCastSpell(actor, spell, enemy));
+      this.chooseTarget(
+        (enemy) => this.executeCastSpell(actor, spell, enemy),
+        () => this.showMainMenu(actor),
+      );
     } else {
       this.executeCastSpell(actor, spell, undefined);
     }

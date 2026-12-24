@@ -68,3 +68,24 @@ describe('ドラクエ4風の重なるメニューウィンドウ', () => {
     expect(BATTLE_SRC).toMatch(/menuStack\.length > 1[\s\S]*?this\.cancelMenu\(\)/);
   });
 });
+
+describe('対象選択(chooseTarget)のキャンセル(戻れない不具合対策)', () => {
+  it('chooseTargetはonCancelを受け取り「もどる」を追加する', () => {
+    expect(BATTLE_SRC).toMatch(/private chooseTarget\([\s\S]*?onCancel\?: \(\) => void/);
+    expect(BATTLE_SRC).toMatch(/label: 'もどる', action: \(\) => this\.targetCancel\?\.\(\)/);
+  });
+
+  it('対象選択中(単層)はBボタンでコマンドへ戻れる', () => {
+    expect(BATTLE_SRC).toMatch(/if \(this\.targetCancel && !this\.busy\)[\s\S]*?this\.targetCancel\(\)/);
+  });
+
+  it('たたかう/まほう/ぜんりょくの対象選択はコマンドへ戻れる(showMainMenuをonCancelに渡す)', () => {
+    // 3箇所のchooseTargetがいずれもonCancelでshowMainMenuに戻す。
+    const occurrences = BATTLE_SRC.match(/\(\) => this\.showMainMenu\(actor\)/g) ?? [];
+    expect(occurrences.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('clearMenuでtargetCancelを確実に解除する(状態の残留防止)', () => {
+    expect(BATTLE_SRC).toMatch(/private clearMenu\(\)[\s\S]*?this\.targetCancel = undefined;/);
+  });
+});
