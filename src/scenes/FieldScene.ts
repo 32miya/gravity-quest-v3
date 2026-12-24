@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
 import { MapRegistry } from '../data/MapRegistry';
+import { CASTLE_OVERLAYS } from '../data/castleOverlays';
 import { isFieldLikeMapId, isSolidTile } from '../data/tileIds';
 import { TILE } from '../data/tileIds';
 import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE } from '../render/TileTextures';
@@ -564,6 +565,22 @@ export class FieldScene extends Phaser.Scene {
     const tileset = tilemap.addTilesetImage('chips', TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE, TILE_ATLAS_TILE_SIZE);
     if (tileset) tilemap.createLayer(0, tileset, 0, 0);
     this.drawTreeOverlays();
+    this.drawCastleOverlays();
+  }
+
+  // ワールド(フィールド)上の城への入口タイルに、城スプライトを重ねて表示する
+  // (src/data/castleOverlays.ts)。足元中央を入口タイルへ合わせ、城は上(北)へ伸びる。
+  // 深度は木/NPCと同じく既定(0)のままにし、生成順(NPC・パーティーより先)で
+  // 背後に描く(プレイヤーは城の手前を歩ける)。入口タイル自体は通行・会話可能のまま。
+  private drawCastleOverlays(): void {
+    const overlays = CASTLE_OVERLAYS[this.map.id];
+    if (!overlays) return;
+    for (const o of overlays) {
+      if (!this.textures.exists(o.key)) continue;
+      const sprite = this.add.sprite(o.tileX * TILE_PX + TILE_PX / 2, (o.tileY + 1) * TILE_PX, o.key);
+      sprite.setOrigin(0.5, 1);
+      if (o.scale) sprite.setScale(o.scale);
+    }
   }
 
   // タイル17(庭木)の位置に、実素材の木の画像(旧版のdeco/フォルダ、

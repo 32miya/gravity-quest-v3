@@ -180,6 +180,13 @@ export class BootScene extends Phaser.Scene {
     this.load.image('tileimg_high_mountain', assetUrl('assets/tiles/high_mountain.png'));
     this.load.image('tileimg_forest', assetUrl('assets/tiles/forest.png'));
     this.load.image('tileimg_desert', assetUrl('assets/tiles/desert.png'));
+
+    // ワールド上の城スプライト(提供の城シートから白背景を透過化して切り出し)。
+    // src/data/castleOverlays.ts の配置データでフィールドの入口タイルに重ねる。
+    ['castle_nord', 'castle_kagane', 'castle_zamo', 'castle_estoria', 'castle_deserta',
+      'castle_maou', 'castle_maou_tower', 'castle_enisia'].forEach((key) => {
+      this.load.image(key, assetUrl(`assets/castles/${key}.png`));
+    });
   }
 
   create(): void {
