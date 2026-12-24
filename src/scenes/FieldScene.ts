@@ -1453,7 +1453,9 @@ export class FieldScene extends Phaser.Scene {
       lineSpacing: 5,
       wordWrap: { width: width - 48 },
     }).setFixedSize(width - 48, fixedH - 20);
-    this.messageBox = this.add.container(0, 0, [this.messageBg, this.messageText]).setScrollFactor(0);
+    // メッセージ窓はパーティースプライト(depth10)や城(depth0)より手前に描く
+    // (明るい地形の上で文字が埋もれないように)。
+    this.messageBox = this.add.container(0, 0, [this.messageBg, this.messageText]).setScrollFactor(0).setDepth(170);
   }
 
   private showMessage(npc: TownNpc): void {
@@ -2592,7 +2594,7 @@ export class FieldScene extends Phaser.Scene {
   private equipStage: 'member' | 'item' = 'member';
   private equipMemberIndex = 0;
   private equipItemIndex = 0;
-  private equipTexts: Phaser.GameObjects.Text[] = [];
+  private equipTexts: Phaser.GameObjects.GameObject[] = [];
   private equipResultBox?: Phaser.GameObjects.Container;
 
   private toggleEquipMenu(): void {
@@ -2619,16 +2621,30 @@ export class FieldScene extends Phaser.Scene {
 
   private renderEquipMenu(): void {
     this.equipTexts.forEach((t) => t.destroy());
-    const { height } = this.scale;
+    const { width, height } = this.scale;
     const labels =
       this.equipStage === 'member'
         ? [...this.equipMemberList.map((m) => `${m.name} (Lv${m.level})`), 'とじる']
         : [...this.currentEquipItems().map(({ item }) => `${item.name}`), 'もどる'];
     const cursor = this.equipStage === 'member' ? this.equipMemberIndex : this.equipItemIndex;
-    const title = this.equipStage === 'member' ? 'だれの そうびを かえますか？' : `${this.equipMemberList[this.equipMemberIndex].name}の もちもの`;
+    const titleText = this.equipStage === 'member' ? 'だれの そうびを かえますか？' : `${this.equipMemberList[this.equipMemberIndex].name}の もちもの`;
     const baseY = height - 24 - labels.length * 18 - 20;
+    // 文字が地形(明るいタイル)に埋もれて読めない不具合対策: 黒背景パネルを敷き、
+    // パーティースプライト(depth10)より手前(depth160/161)に描く。
+    const DEPTH = 160;
+    const panelX = 12;
+    const panelW = Math.min(width - 24, 320);
+    const panelTop = baseY - 20 - 10;
+    const panelBottom = baseY + labels.length * 18 + 6;
+    const bg = this.add
+      .rectangle(panelX, panelTop, panelW, panelBottom - panelTop, 0x000000, 0.85)
+      .setOrigin(0, 0)
+      .setStrokeStyle(2, 0xffffff, 0.9)
+      .setScrollFactor(0)
+      .setDepth(DEPTH);
     this.equipTexts = [
-      this.add.text(24, baseY - 20, title, { fontSize: '12px', color: '#a0c0ff' }).setScrollFactor(0),
+      bg,
+      this.add.text(24, baseY - 20, titleText, { fontSize: '12px', color: '#a0c0ff' }).setScrollFactor(0).setDepth(DEPTH + 1),
       ...labels.map((label, i) =>
         this.add
           .text(24, baseY + i * 18, (i === cursor ? '▶ ' : '　') + label, {
@@ -2636,6 +2652,7 @@ export class FieldScene extends Phaser.Scene {
             color: i === cursor ? '#ffe080' : '#ffffff',
           })
           .setScrollFactor(0)
+          .setDepth(DEPTH + 1)
       ),
     ];
   }
@@ -2698,7 +2715,7 @@ export class FieldScene extends Phaser.Scene {
     const { width, height } = this.scale;
     const bg = this.add.rectangle(width / 2, height - 55, width - 16, 90, 0x000000, 0.92).setStrokeStyle(2, 0xffffff);
     const t = this.add.text(24, height - 92, text, { fontSize: '12px', color: '#ffffff', lineSpacing: 4 });
-    this.equipResultBox = this.add.container(0, 0, [bg, t]).setScrollFactor(0);
+    this.equipResultBox = this.add.container(0, 0, [bg, t]).setScrollFactor(0).setDepth(162);
   }
 
   private closeEquipMenu(): void {
