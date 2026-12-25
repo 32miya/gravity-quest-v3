@@ -2784,7 +2784,7 @@ export class FieldScene extends Phaser.Scene {
     const labels =
       this.equipStage === 'member'
         ? [...this.equipMemberList.map((m) => `${m.name} (Lv${m.level})`), 'とじる']
-        : [...this.currentEquipItems().map(({ item }) => `${item.name}`), 'もどる'];
+        : [...this.currentEquipItems().map(({ item, equipped }) => `${equipped ? 'E ' : '　'}${item.name}`), 'もどる'];
     const cursor = this.equipStage === 'member' ? this.equipMemberIndex : this.equipItemIndex;
     const titleText = this.equipStage === 'member' ? 'だれの そうびを かえますか？' : `${this.equipMemberList[this.equipMemberIndex].name}の もちもの`;
     const baseY = height - 24 - labels.length * 18 - 20;
@@ -2816,13 +2816,25 @@ export class FieldScene extends Phaser.Scene {
     ];
   }
 
-  // 装備可能種別のみ一覧に出す(道具等は「そうび」対象外のため除外)。
-  private currentEquipItems(): { itemIndex: number; item: ItemDef }[] {
+  // 一覧に出す装備候補。現在装備中の装備(各スロット)を先頭にEマーク対象として並べ、
+  // その後に所持品の装備可能品(未装備のスペア)を並べる。装備中はitemIndex=-1。
+  private currentEquipItems(): { itemIndex: number; item: ItemDef; equipped: boolean }[] {
     const member = this.equipMemberList[this.equipMemberIndex];
     const equipTypes = new Set(['weapon', 'armor', 'shield', 'helmet', 'accessory']);
-    return member.inventory
-      .map((id, itemIndex) => ({ itemIndex, item: ITEMS[id] }))
-      .filter((e): e is { itemIndex: number; item: ItemDef } => !!e.item && equipTypes.has(e.item.type));
+    const slots: (keyof EquipmentSlots)[] = ['weapon', 'armor', 'shield', 'helmet', 'accessory'];
+    const result: { itemIndex: number; item: ItemDef; equipped: boolean }[] = [];
+    // 現在装備中(Eマーク)。
+    for (const slot of slots) {
+      const id = member.equipment[slot];
+      const item = id ? ITEMS[id] : undefined;
+      if (item) result.push({ itemIndex: -1, item, equipped: true });
+    }
+    // 所持品の装備可能品(未装備のスペア)。
+    member.inventory.forEach((id, itemIndex) => {
+      const item = ITEMS[id];
+      if (item && equipTypes.has(item.type)) result.push({ itemIndex, item, equipped: false });
+    });
+    return result;
   }
 
   private moveEquipCursor(delta: number): void {
@@ -2865,8 +2877,13 @@ export class FieldScene extends Phaser.Scene {
       return;
     }
     const member = this.equipMemberList[this.equipMemberIndex];
-    const { itemIndex } = items[this.equipItemIndex];
-    const result = equipItem(member, itemIndex);
+    const sel = items[this.equipItemIndex];
+    if (sel.equipped) {
+      // 既に装備中(Eマーク)のものを選んだ場合は装備し直さず、その旨だけ表示する。
+      this.showEquipResult(`${sel.item.name}は すでに そうびしている。`);
+      return;
+    }
+    const result = equipItem(member, sel.itemIndex);
     this.showEquipResult(result.message);
   }
 
