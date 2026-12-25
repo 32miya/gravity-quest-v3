@@ -199,6 +199,12 @@ export class FieldScene extends Phaser.Scene {
     if (isFieldLikeMapId(this.map.id)) {
       state.lastFieldPos = { mapId: this.map.id, x: state.posX, y: state.posY };
     }
+    // 立ち寄った町/村をルーラの行き先として自動登録する(神父でセーブしなくても、
+    // 一度訪れた町/村へは飛べるように。神父が居ない村でも対象にする)。
+    // 既に登録済み(神父セーブ等で着地点が決まっている)なら上書きしない。
+    if (/town|village|market|bazaar|eden|port|fishing/.test(this.map.id) && !state.rulaDestinations[this.map.id]) {
+      state.rulaDestinations[this.map.id] = { x: state.posX, y: state.posY, name: this.map.name };
+    }
 
     this.drawMapTiles();
     this.drawNpcs();
