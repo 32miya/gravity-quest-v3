@@ -2,7 +2,7 @@ import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
 import { MapRegistry } from '../data/MapRegistry';
 import { CASTLE_OVERLAYS } from '../data/castleOverlays';
-import { overworldIconKeyFor } from '../render/OverworldIcons';
+import { overworldIconKeyFor, realCastleSpriteFor } from '../render/OverworldIcons';
 import { isFieldLikeMapId, isSolidTile } from '../data/tileIds';
 import { TILE } from '../data/tileIds';
 import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE } from '../render/TileTextures';
@@ -586,13 +586,20 @@ export class FieldScene extends Phaser.Scene {
       g.ys.push(e.tileY);
       groups.set(e.toMap, g);
     }
-    for (const g of groups.values()) {
-      if (!this.textures.exists(g.key)) continue;
-      // 入口タイル群の一番下(手前)・中央に、足元基準で置く。
-      const cx = g.xs.reduce((a, b) => a + b, 0) / g.xs.length;
+    for (const [toMap, g] of groups) {
+      const cx = Math.round(g.xs.reduce((a, b) => a + b, 0) / g.xs.length);
       const maxY = Math.max(...g.ys);
-      const sprite = this.add.sprite(Math.round(cx) * TILE_PX + TILE_PX / 2, maxY * TILE_PX + TILE_PX, g.key);
-      sprite.setOrigin(0.5, 1);
+      const px = cx * TILE_PX + TILE_PX / 2;
+      const py = maxY * TILE_PX + TILE_PX;
+      // 城は提供いただいた本物の城スプライトを「小さく」表示(約2.6タイル高、足元基準)。
+      // はみ出しを抑えつつ、各城の正しい絵を出す。未マッピングの城・町/村は手続きアイコン。
+      const real = realCastleSpriteFor(toMap);
+      if (real && this.textures.exists(real)) {
+        const s = this.add.sprite(px, py, real).setOrigin(0.5, 1);
+        s.setScale((TILE_PX * 2.6) / s.height);
+      } else if (this.textures.exists(g.key)) {
+        this.add.sprite(px, py, g.key).setOrigin(0.5, 1);
+      }
     }
   }
 

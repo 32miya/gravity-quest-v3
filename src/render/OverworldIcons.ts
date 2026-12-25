@@ -93,3 +93,23 @@ export function overworldIconKeyFor(toMap: string): string | null {
   if (m.includes('town') || m.includes('market') || m.includes('bazaar') || m.includes('port') || m.includes('eden')) return TOWN_KEY;
   return null;
 }
+
+// 城の行き先に対して、提供いただいた「本物の城スプライト」(public/assets/castles)の
+// テクスチャキーを返す。該当すればフィールド入口にこの実画像を小さく表示する。
+// 未マッピングの城はnull(手続き描画の城アイコンにフォールバック)。
+const REAL_CASTLE: Record<string, string> = {
+  map_castle_north: 'castle_nord', // 氷結城ノルド
+  map_castle_kagane: 'castle_kagane', // 白銅城カガネ
+  map_castle_zarmo: 'castle_zamo', // ザーモの氷墓
+  map_castle_estoria: 'castle_estoria', // 木宮エストリア
+  map_castle_deserta: 'castle_deserta', // 炎陽城デセルタ
+  map_castle_01: 'castle_enisia', // エニシア城
+  map_castle_1f: 'castle_enisia',
+};
+export function realCastleSpriteFor(toMap: string): string | null {
+  if (REAL_CASTLE[toMap]) return REAL_CASTLE[toMap];
+  const m = toMap.toLowerCase();
+  if (m.includes('demon')) return 'castle_maou'; // 魔王城
+  if (m.includes('death')) return 'castle_maou_tower'; // 魔王城(死の城)
+  return null;
+}
