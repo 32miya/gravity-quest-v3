@@ -17,6 +17,12 @@ const T = 32; // このプロトタイプのタイルサイズ(旧版は24pxだ�
 // 表示解像度に合わせて32pxに拡大している)
 const VARIANTS = 3;
 
+// 洞窟/ダンジョン専用の描画用「疑似タイルID」(実マップのタイル値ではなく、
+// FieldSceneが洞窟系マップで床/壁をこれに差し替えて描くための内部ID)。
+// 石畳の床と岩の壁。atlasにフレームを持たせるためBUILDERSにも登録する。
+export const CAVE_FLOOR_ID = 90;
+export const CAVE_WALL_ID = 91;
+
 function seededRand(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
@@ -375,6 +381,9 @@ const BUILDERS: Record<number, (scene: Phaser.Scene, key: string, rnd: () => num
   [TILE.STAIRS_DOWN]: (s, k) => makeStairsTexture(s, k, true),
   [TILE.STAIRS_UP]: (s, k) => makeStairsTexture(s, k, false),
   [TILE.WHIRLPOOL]: makeWhirlpoolTexture,
+  // 洞窟用の疑似タイル(画像未読込時のフォールバック。実際はTILE_IMAGE_OVERRIDESの画像を使う)。
+  [CAVE_FLOOR_ID]: makeStoneFloorTexture,
+  [CAVE_WALL_ID]: (s, k, r) => makeMountainTexture(s, k, r, false),
 };
 
 // 手続き描画の代わりに実画像(assets/tiles/*.png)で差し替えるタイル。
@@ -389,6 +398,8 @@ export const TILE_IMAGE_OVERRIDES: Record<number, string> = {
   [TILE.HIGH_MOUNTAIN]: 'tileimg_high_mountain',
   [TILE.FOREST]: 'tileimg_forest',
   [TILE.DESERT]: 'tileimg_desert',
+  [CAVE_FLOOR_ID]: 'tileimg_cave_floor', // 洞窟の床(石畳)
+  [CAVE_WALL_ID]: 'tileimg_mountain', // 洞窟の壁(岩。山と同じ素材を流用)
 };
 
 /** BootSceneから一度だけ呼び、対応する全タイルIDにつきVARIANTS枚のテクスチャを焼く */

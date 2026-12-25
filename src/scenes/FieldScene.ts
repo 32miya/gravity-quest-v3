@@ -5,7 +5,7 @@ import { CASTLE_OVERLAYS } from '../data/castleOverlays';
 import { overworldIconKeyFor, realCastleSpriteFor } from '../render/OverworldIcons';
 import { isFieldLikeMapId, isSolidTile } from '../data/tileIds';
 import { TILE } from '../data/tileIds';
-import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE } from '../render/TileTextures';
+import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE, CAVE_FLOOR_ID, CAVE_WALL_ID } from '../render/TileTextures';
 import { MONSTERS } from '../data/monsters';
 import { isBossNpcId } from '../data/bosses';
 import { isSubquestBattleNpc, SUBQUEST_BATTLES } from '../data/subquests';
@@ -558,7 +558,7 @@ export class FieldScene extends Phaser.Scene {
         // drawTreeOverlays() で実素材のスプライトとして上に重ねる
         // (タイルの置き換えではなく物としての上書き)。
         const baseTileId = tileId === TILE.TREE ? this.resolveTreeGroundTile(x, y) : tileId;
-        row.push(getAtlasFrameIndex(baseTileId, pickTileVariant(x, y)));
+        row.push(getAtlasFrameIndex(this.renderTileId(baseTileId), pickTileVariant(x, y)));
       }
       data.push(row);
     }
@@ -568,6 +568,23 @@ export class FieldScene extends Phaser.Scene {
     this.drawTreeOverlays();
     this.drawCastleOverlays();
     this.drawOverworldEntranceIcons();
+  }
+
+  // 洞窟/ダンジョン/塔系のマップか(見た目を岩+石畳に差し替える対象)。
+  private get isCaveMap(): boolean {
+    const id = this.map.id;
+    return /dungeon|cave|tower|shrine/.test(id) && !/castle/.test(id);
+  }
+
+  // 描画用のタイルID変換。洞窟系マップでは、床として使われるタイル(砂0/黄3/
+  // カーペット9)を石畳に、壁(1/4)を岩に差し替える(当たり判定は元のタイルIDの
+  // ままなので通行可否は変わらない)。元ゲームで床だったタイルが黄色い扉や赤い
+  // カーペットに見えて洞窟らしくない問題への対処。
+  private renderTileId(tileId: number): number {
+    if (!this.isCaveMap) return tileId;
+    if (tileId === TILE.DESERT || tileId === TILE.YELLOW || tileId === TILE.CARPET || tileId === TILE.SAND) return CAVE_FLOOR_ID;
+    if (tileId === TILE.WALL || tileId === TILE.WALL2) return CAVE_WALL_ID;
+    return tileId;
   }
 
   // フィールド(オーバーワールド)上で、町/城/村への入口(exit)に建物アイコンを重ねる。
