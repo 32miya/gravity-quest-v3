@@ -1447,6 +1447,9 @@ export class FieldScene extends Phaser.Scene {
     this.openListMenu(['おいのり(セーブ)', 'ふっかつのじゅもん', 'いきかえらせる', 'やめる'], (idx) => {
       const state = GameState.instance;
       if (idx === 0 || idx === 1) {
+        // 教会コマンドの効果音(おいのり/ふっかつのじゅもん)。
+        // 以前は「いきかえらせる」だけで鳴り、おいのり/復活の呪文では無音だった(ユーザー報告)。
+        AudioManager.playSe(this, 'church');
         if (idx === 0) {
           // 旧版のeventPriest()「おいのり(セーブ)」: この町をルーラの目的地として登録し、
           // キメラのつばさの帰還先としても記録する。
