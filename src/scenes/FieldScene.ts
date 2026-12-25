@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { GameState } from '../state/GameState';
 import { MapRegistry } from '../data/MapRegistry';
 import { CASTLE_OVERLAYS } from '../data/castleOverlays';
+import { overworldIconKeyFor } from '../render/OverworldIcons';
 import { isFieldLikeMapId, isSolidTile } from '../data/tileIds';
 import { TILE } from '../data/tileIds';
 import { getAtlasFrameIndex, pickTileVariant, TILE_ATLAS_KEY, TILE_ATLAS_TILE_SIZE } from '../render/TileTextures';
@@ -566,6 +567,33 @@ export class FieldScene extends Phaser.Scene {
     if (tileset) tilemap.createLayer(0, tileset, 0, 0);
     this.drawTreeOverlays();
     this.drawCastleOverlays();
+    this.drawOverworldEntranceIcons();
+  }
+
+  // フィールド(オーバーワールド)上で、町/城/村への入口(exit)に建物アイコンを重ねる。
+  // 移植元は入口を階段タイルだけで表しており、地形の実画像化で灰色の山などに埋もれて
+  // 「町/城に見えない」ため、分かりやすいアイコンを足元基準で置く(src/render/OverworldIcons.ts)。
+  // 入口タイルの通行・会話は従来通り(アイコンは当たり判定を持たない純粋な表示)。
+  private drawOverworldEntranceIcons(): void {
+    if (!isFieldLikeMapId(this.map.id)) return;
+    // 同じ行き先(toMap)への複数の入口タイルは1つの入口なので、まとめて中心に1個描く。
+    const groups = new Map<string, { key: string; xs: number[]; ys: number[] }>();
+    for (const e of this.map.exits) {
+      const key = overworldIconKeyFor(e.toMap);
+      if (!key) continue;
+      const g = groups.get(e.toMap) ?? { key, xs: [], ys: [] };
+      g.xs.push(e.tileX);
+      g.ys.push(e.tileY);
+      groups.set(e.toMap, g);
+    }
+    for (const g of groups.values()) {
+      if (!this.textures.exists(g.key)) continue;
+      // 入口タイル群の一番下(手前)・中央に、足元基準で置く。
+      const cx = g.xs.reduce((a, b) => a + b, 0) / g.xs.length;
+      const maxY = Math.max(...g.ys);
+      const sprite = this.add.sprite(Math.round(cx) * TILE_PX + TILE_PX / 2, maxY * TILE_PX + TILE_PX, g.key);
+      sprite.setOrigin(0.5, 1);
+    }
   }
 
   // ワールド(フィールド)上の城への入口タイルに、城スプライトを重ねて表示する

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { buildTileAtlas, generateTileTextures } from '../render/TileTextures';
+import { generateOverworldIcons } from '../render/OverworldIcons';
 import { generateDecoTextures } from '../render/DecoTextures';
 import { MapRegistry } from '../data/MapRegistry';
 import { MONSTERS } from '../data/monsters';
@@ -192,6 +193,7 @@ export class BootScene extends Phaser.Scene {
   create(): void {
     generateTileTextures(this);
     buildTileAtlas(this); // 大きな実マップ(町72x56等)をTilemap1オブジェクトで描画するための下準備
+    generateOverworldIcons(this); // フィールド上の町/城/村の入口アイコン
 
     this.makeSolidTexture('tile_wall', 0x555555); // まだチップ未移植のタイル(壁等)の代用
     this.makeSolidTexture('npc', 0x50c878); // 未対応NPC種別用の代用(将来の種別追加時のフォールバック)
