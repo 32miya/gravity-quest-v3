@@ -114,9 +114,10 @@ export class BootScene extends Phaser.Scene {
     // 専用素材が存在しない4件(dc_warden_*)はcreate()で汎用シルエットを生成する。
     // boss_secret_traveler(異世界の旅人)は旧版でもboss_trial_phantomの画像を
     // 流用している(index.html該当のimgKey解決コードで確認済み)ため同様に扱う。
+    // boss_dc_warden_right(妖術師リリス)は専用絵を用意できたので
+    // シルエット代用から外し、他ボスと同じく実画像を読み込む。
     const WARDEN_IDS = new Set([
       'boss_dc_warden_left',
-      'boss_dc_warden_right',
       'boss_dc_warden_upper_l',
       'boss_dc_warden_upper_r',
       'boss_death_castle_king',
@@ -212,7 +213,6 @@ export class BootScene extends Phaser.Scene {
     // 捏造した固有絵を用意する代わりに、共通の「影の戦士」シルエットで代用する。
     [
       'boss_dc_warden_left',
-      'boss_dc_warden_right',
       'boss_dc_warden_upper_l',
       'boss_dc_warden_upper_r',
       'boss_death_castle_king',
