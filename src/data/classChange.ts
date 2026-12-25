@@ -1,4 +1,4 @@
-import { growthAtLevel, hasGrowthData, reqExpForLevel } from './growth';
+import { growthAtLevel, hasGrowthData, reqExpForJobLevel } from './growth';
 import { SPELLS } from './spells';
 import { effectiveAtk, effectiveDef } from '../battle/stats';
 import { unequipIncompatible } from '../battle/equip';
@@ -27,7 +27,7 @@ export function changeClass(member: PartyMember, newJob: string): ClassChangeRes
   const newExp = Math.floor(member.exp / 3);
   let newLevel = 1;
   if (hasGrowthData(newJob)) {
-    while (reqExpForLevel(newLevel + 1) <= newExp) newLevel++;
+    while (reqExpForJobLevel(newJob, newLevel + 1) <= newExp) newLevel++;
   }
 
   member.job = newJob;

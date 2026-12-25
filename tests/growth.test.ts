@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { reqExpForLevel, growthAtLevel, hasGrowthData } from '../src/data/growth';
+import { reqExpForLevel, reqExpForJobLevel, jobExpMultiplier, growthAtLevel, hasGrowthData } from '../src/data/growth';
 import { applyLevelUps } from '../src/battle/leveling';
 import { changeClass } from '../src/data/classChange';
 import { member } from './helpers';
@@ -16,6 +16,34 @@ describe('必要経験値(reqExpForLevel)', () => {
       const e = reqExpForLevel(lv);
       expect(e).toBeGreaterThan(prev);
       prev = e;
+    }
+  });
+});
+
+describe('職業ごとの必要経験値(reqExpForJobLevel)', () => {
+  it('職業により必要経験値が異なる(支援職は少なく、強い職は多い)', () => {
+    const lv = 10;
+    const priest = reqExpForJobLevel('僧侶', lv);
+    const hero = reqExpForJobLevel('勇者', lv);
+    const paladin = reqExpForJobLevel('パラディン', lv);
+    expect(priest).toBeLessThan(reqExpForLevel(lv)); // 僧侶は早い
+    expect(hero).toBeGreaterThan(reqExpForLevel(lv)); // 勇者は遅い
+    expect(paladin).toBeGreaterThan(hero); // パラディンが最も遅い
+    // 同じレベルでも職業で必要経験値が違う=同時にレベルアップしない
+    expect(priest).not.toBe(hero);
+  });
+  it('未定義の職業は等倍(1.0)', () => {
+    expect(jobExpMultiplier('存在しない職')).toBe(1.0);
+    expect(reqExpForJobLevel('存在しない職', 10)).toBe(reqExpForLevel(10));
+  });
+  it('倍率をかけても必要経験値はレベルで単調増加する', () => {
+    for (const job of JOBS) {
+      let prev = -1;
+      for (let lv = 1; lv <= 99; lv++) {
+        const e = reqExpForJobLevel(job, lv);
+        expect(e).toBeGreaterThanOrEqual(prev);
+        prev = e;
+      }
     }
   });
 });

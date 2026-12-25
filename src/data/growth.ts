@@ -69,6 +69,33 @@ export function reqExpForLevel(level: number): number {
   return Math.floor(15 * x + 2 * x * x + 1.5 * x * x * x);
 }
 
+// 職業ごとのレベルアップ必要経験値の倍率。
+// 旧版は全職共通の経験値テーブルだったため、同じ経験値を得るパーティメンバーは
+// 職業に関わらず常に同時にレベルアップしていた(ユーザー報告)。ドラクエ系に倣い、
+// 強い職ほど多くの経験値を要し、支援/魔法職ほど早く上がるよう職業別の倍率をかける。
+const JOB_EXP_MULTIPLIER: Record<string, number> = {
+  僧侶: 0.85, // 支援職は早く成長
+  魔法使い: 0.85,
+  ネコ: 0.9,
+  踊り子: 1.0,
+  賢者: 1.05,
+  勇者: 1.2, // 万能・主人公は遅め
+  戦士: 1.15,
+  パンダ: 1.15,
+  サムライ: 1.25,
+  忍者: 1.25,
+  パラディン: 1.3, // 最も頑強で強い=最も遅い
+};
+
+export function jobExpMultiplier(job: string): number {
+  return JOB_EXP_MULTIPLIER[job] ?? 1.0;
+}
+
+// 職業を考慮したレベルアップ必要経験値(累計)。
+export function reqExpForJobLevel(job: string, level: number): number {
+  return Math.floor(reqExpForLevel(level) * jobExpMultiplier(job));
+}
+
 export interface GrowthAtLevel {
   level: number;
   reqExp: number;
@@ -89,7 +116,7 @@ export function growthAtLevel(job: string, level: number): GrowthAtLevel | null 
   if (!base) return null;
   return {
     level,
-    reqExp: reqExpForLevel(level),
+    reqExp: reqExpForJobLevel(job, level),
     hp: getStat(base.hp[0], base.hp[1], level),
     mp: getStat(base.mp[0], base.mp[1], level),
     atk: getStat(base.atk[0], base.atk[1], level),

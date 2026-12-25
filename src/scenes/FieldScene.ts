@@ -17,7 +17,7 @@ import { encodeSave, formatPassword, saveAdventureBook } from '../save/password'
 import { isChestNpc, resolveChestReward } from '../data/chests';
 import { SPELLS } from '../data/spells';
 import { effectiveAtk, effectiveDef, walkRegen } from '../battle/stats';
-import { reqExpForLevel } from '../data/growth';
+import { reqExpForJobLevel } from '../data/growth';
 import {
   checkMemoryFlash,
   checkSQ10Unlock,
@@ -2548,7 +2548,7 @@ export class FieldScene extends Phaser.Scene {
     const canSwitch = state.party.length > 1;
     this.statusWindowOpen = true;
     const eq = (id: string | null) => (id ? ITEMS[id]?.name ?? '？' : 'なし');
-    const nextReq = reqExpForLevel(m.level + 1);
+    const nextReq = reqExpForJobLevel(m.job, m.level + 1);
     const toNext = Math.max(0, nextReq - m.exp);
 
     // (ラベル, 値) の行。ラベルのみ(見出し)や空行は値を空にする。
