@@ -13,6 +13,7 @@ import { goldRewardMultiplier } from '../data/economy';
 import { decideAutoAction, STRATEGY_NAMES, STRATEGY_ORDER } from '../battle/autoBattle';
 import type { AutoStrategy } from '../battle/autoBattle';
 import { decideEnemyAction, enemyActionCount, enemyActionsAreAttackOnly, enemyTriesToEscape } from '../battle/enemyAI';
+import { rollEnemyDrop } from '../battle/drops';
 import { AudioManager, spellCastSeKey } from '../audio/AudioManager';
 import { resolveBattleBgKey } from '../data/battleBackgrounds';
 import { isMonsterTargetedSpell, playSpellEffect } from '../battle/spellEffects';
@@ -1553,6 +1554,18 @@ export class BattleScene extends Phaser.Scene {
       if (target.inventory.length < 8) target.inventory.push(this.rewardItemId);
       else target.inventory[0] = this.rewardItemId;
       if (item) messages.push(`『${item.name}』を てにいれた！`);
+    }
+    // 通常戦闘(ボス以外)のランダムアイテムドロップ(30%、価格で重み付け:
+    // 薬草など安い消耗品は高確率、高額レアは低確率。src/battle/drops.ts)。
+    if (!isBossBattle) {
+      const dropId = rollEnemyDrop();
+      const dropItem = dropId ? ITEMS[dropId] : undefined;
+      const holder = state.party.find((m) => m.inventory.length < 8 && m.hp > 0);
+      if (dropId && dropItem && holder) {
+        holder.inventory.push(dropId);
+        const who = this.enemies.length === 1 ? this.primary.displayName : 'てき';
+        messages.push(`${who}は 『${dropItem.name}』を おとした！`);
+      }
     }
     if (this.rewardSpellName) {
       const found = Object.values(SPELLS).find((s) => s.name === this.rewardSpellName);
