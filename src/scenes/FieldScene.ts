@@ -11,7 +11,7 @@ import { isBossNpcId } from '../data/bosses';
 import { isSubquestBattleNpc, SUBQUEST_BATTLES } from '../data/subquests';
 import { AudioManager } from '../audio/AudioManager';
 import { getItemShopStock, getWeaponShopStock, innPricePerPerson, isInnNpc, isPriestNpc, isShopNpc, isWeaponShopNpc } from '../data/shops';
-import { equipItem, unequipIncompatible } from '../battle/equip';
+import { equipItem, unequipIncompatible, canEquip } from '../battle/equip';
 import { ITEMS } from '../data/items';
 import { encodeSave, formatPassword, saveAdventureBook } from '../save/password';
 import { isChestNpc, resolveChestReward } from '../data/chests';
@@ -2418,11 +2418,16 @@ export class FieldScene extends Phaser.Scene {
       }
       this.openListMenu([...owner.inventory.map((id) => ITEMS[id]?.name ?? id), 'やめる'], (iIdx) => {
         if (iIdx >= owner.inventory.length) return;
-        // アイテムを選んだら「つかう／わたす」を選べるようにする(DQ4風)。
-        const itemName = ITEMS[owner.inventory[iIdx]]?.name ?? owner.inventory[iIdx];
-        this.openListMenu(['つかう', 'わたす', 'やめる'], (act) => {
-          if (act === 0) this.useFieldItem(owner, iIdx);
-          else if (act === 1) this.giveFieldItem(owner, iIdx, itemName);
+        // アイテムを選んだら「つかう／わたす／(装備品なら)そうび」を選べるようにする(DQ4風)。
+        const selItem = ITEMS[owner.inventory[iIdx]];
+        const itemName = selItem?.name ?? owner.inventory[iIdx];
+        const equippable = !!selItem && ['weapon', 'armor', 'shield', 'helmet', 'accessory'].includes(selItem.type);
+        const opts = equippable ? ['つかう', 'わたす', 'そうび', 'やめる'] : ['つかう', 'わたす', 'やめる'];
+        this.openListMenu(opts, (act) => {
+          const label = opts[act];
+          if (label === 'つかう') this.useFieldItem(owner, iIdx);
+          else if (label === 'わたす') this.giveFieldItem(owner, iIdx, itemName);
+          else if (label === 'そうび') this.equipFieldItem(owner, iIdx);
         });
       });
     });
@@ -2446,6 +2451,56 @@ export class FieldScene extends Phaser.Scene {
       target.inventory.push(itemId);
       AudioManager.playSe(this, 'decision');
       this.showPlainMessage([`${owner.name}は ${itemName}を\n${target.name}に わたした！`]);
+    });
+  }
+
+  // 選んだ装備品を、装備できる仲間を選んで装備する。装備前に現在値→装備後の値を
+  // 見せてから確定する(例: こうげき力 139→156)。別の仲間に装備する場合は先に渡す。
+  private equipFieldItem(owner: PartyMember, itemIndex: number): void {
+    const state = GameState.instance;
+    const item = ITEMS[owner.inventory[itemIndex]];
+    if (!item) return;
+    // 装備できる仲間だけを一覧に出す(職業別の装備可否: canEquip)。
+    const canList = state.party.filter((m) => canEquip(m, item));
+    if (canList.length === 0) {
+      this.showPlainMessage([`だれも ${item.name}を\nそうびできない！`]);
+      return;
+    }
+    this.openListMenu([...canList.map((m) => `${m.name}`), 'やめる'], (idx) => {
+      if (idx < 0 || idx >= canList.length) return;
+      const target = canList[idx];
+      // 装備後のステータスを「適用せずに」計算してプレビューする。
+      const slot = item.type as keyof EquipmentSlots;
+      const atkFrom = effectiveAtk(target);
+      const defFrom = effectiveDef(target);
+      const preview = { ...target, equipment: { ...target.equipment, [slot]: item.id } } as PartyMember;
+      const atkTo = effectiveAtk(preview);
+      const defTo = effectiveDef(preview);
+      const lines = [`${target.name}に 『${item.name}』を そうびします。`];
+      if (atkTo !== atkFrom) lines.push(`こうげき力　${atkFrom} → ${atkTo}　(${atkTo > atkFrom ? '+' : ''}${atkTo - atkFrom})`);
+      if (defTo !== defFrom) lines.push(`しゅびりょく　${defFrom} → ${defTo}　(${defTo > defFrom ? '+' : ''}${defTo - defFrom})`);
+      if (atkTo === atkFrom && defTo === defFrom) lines.push('ステータスの へんかは ありません。');
+      this.showPlainMessage([lines.join('\n')], () => {
+        this.openListMenu(['そうびする', 'やめる'], (yn) => {
+          if (yn !== 0) return;
+          // 別の仲間に装備する場合は、先に所持品を移してから装備する。
+          const itemId = owner.inventory[itemIndex];
+          if (!itemId) return;
+          let equipIndex = itemIndex;
+          if (target !== owner) {
+            if (target.inventory.length >= 8) {
+              this.showPlainMessage([`${target.name}の もちものが いっぱいだ！`]);
+              return;
+            }
+            owner.inventory.splice(itemIndex, 1);
+            target.inventory.push(itemId);
+            equipIndex = target.inventory.length - 1;
+          }
+          const result = equipItem(target, equipIndex);
+          AudioManager.playSe(this, result.ok ? 'decision' : 'cancel');
+          this.showPlainMessage([result.message]);
+        });
+      });
     });
   }
 
