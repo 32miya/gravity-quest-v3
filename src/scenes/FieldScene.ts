@@ -691,6 +691,17 @@ export class FieldScene extends Phaser.Scene {
     return !GameState.instance.isNpcDefeated(this.npcKey(npc));
   }
 
+  // 宝箱を開けた/NPCを倒した等で、その場のスプライトを即座に消す。
+  // (markNpcDefeatedはデータ上の記録のみで、描画済みスプライトはマップ再読込まで
+  //  残るため。宝箱が開封後も閉じたまま残り続ける不具合への対処。)
+  private removeNpcSprite(npc: TownNpc): void {
+    const sprite = this.npcSpriteMap.get(npc);
+    if (sprite) {
+      sprite.destroy();
+      this.npcSpriteMap.delete(npc);
+    }
+  }
+
   private drawNpcs(): void {
     this.npcSpriteMap.clear();
     this.map.npcs.filter((npc) => this.isNpcActive(npc)).forEach((npc) => {
@@ -1048,7 +1059,10 @@ export class FieldScene extends Phaser.Scene {
       // サブクエスト専用の宝箱(封印の鍵/断章)は通常の抽選を経ず直接進行する。
       const key = this.npcKey(target);
       const result = handleStoryChest(target.id);
-      if (result.consumed) state.markNpcDefeated(key);
+      if (result.consumed) {
+        state.markNpcDefeated(key);
+        this.removeNpcSprite(target);
+      }
       this.showPlainMessage(result.messages);
       return;
     }
@@ -1334,6 +1348,7 @@ export class FieldScene extends Phaser.Scene {
       state.gold += reward.gold;
       state.markNpcDefeated(key);
       state.clearPendingChestReward(key);
+      this.removeNpcSprite(npc);
       this.showPlainMessage([`たからばこを あけた！\n${reward.gold}G を てにいれた！`]);
       return;
     }
@@ -1342,6 +1357,7 @@ export class FieldScene extends Phaser.Scene {
       // 想定外(報酬アイテムが存在しない)の場合は空箱として開封済みにする。
       state.markNpcDefeated(key);
       state.clearPendingChestReward(key);
+      this.removeNpcSprite(npc);
       return;
     }
     const holder = state.party.find((m) => m.inventory.length < 8 && m.hp > 0) ?? state.party.find((m) => m.inventory.length < 8);
@@ -1349,6 +1365,7 @@ export class FieldScene extends Phaser.Scene {
       holder.inventory.push(reward.itemId);
       state.markNpcDefeated(key);
       state.clearPendingChestReward(key);
+      this.removeNpcSprite(npc);
       this.showPlainMessage([`たからばこを あけた！\n『${item.name}』を てにいれた！`]);
     } else {
       // 満杯: 報酬は確定記録として保持したまま、受け取れないメッセージ。
