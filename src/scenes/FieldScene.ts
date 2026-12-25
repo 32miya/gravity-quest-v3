@@ -2395,8 +2395,34 @@ export class FieldScene extends Phaser.Scene {
       }
       this.openListMenu([...owner.inventory.map((id) => ITEMS[id]?.name ?? id), 'やめる'], (iIdx) => {
         if (iIdx >= owner.inventory.length) return;
-        this.useFieldItem(owner, iIdx);
+        // アイテムを選んだら「つかう／わたす」を選べるようにする(DQ4風)。
+        const itemName = ITEMS[owner.inventory[iIdx]]?.name ?? owner.inventory[iIdx];
+        this.openListMenu(['つかう', 'わたす', 'やめる'], (act) => {
+          if (act === 0) this.useFieldItem(owner, iIdx);
+          else if (act === 1) this.giveFieldItem(owner, iIdx, itemName);
+        });
       });
+    });
+  }
+
+  // 選んだ道具を別の仲間に渡す。渡し先の所持品に空きが必要。
+  private giveFieldItem(owner: PartyMember, itemIndex: number, itemName: string): void {
+    const state = GameState.instance;
+    const others = state.party.filter((m) => m !== owner);
+    this.openListMenu([...others.map((m) => m.name), 'やめる'], (idx) => {
+      if (idx >= others.length) return;
+      const target = others[idx];
+      // 渡す瞬間にインデックスがずれないよう、idを確定してから付け替える。
+      const itemId = owner.inventory[itemIndex];
+      if (!itemId) return;
+      if (target.inventory.length >= 8) {
+        this.showPlainMessage([`${target.name}の もちものが いっぱいだ！`]);
+        return;
+      }
+      owner.inventory.splice(itemIndex, 1);
+      target.inventory.push(itemId);
+      AudioManager.playSe(this, 'decision');
+      this.showPlainMessage([`${owner.name}は ${itemName}を\n${target.name}に わたした！`]);
     });
   }
 
