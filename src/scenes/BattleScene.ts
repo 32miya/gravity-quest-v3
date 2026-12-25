@@ -324,7 +324,9 @@ export class BattleScene extends Phaser.Scene {
     const overlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0).setDepth(100);
     this.tweens.add({ targets: overlay, alpha: isFinal ? 0.85 : 0.75, duration: 300 });
     this.time.delayedCall(350, () => {
-      AudioManager.playSe(this, 'level_up');
+      // ボス出現の効果音。以前は誤ってレベルアップSEが鳴っていた(ユーザー報告)。
+      // 威圧的な登場にふさわしい音に差し替える(最終決戦は爆発、通常ボスは暗黒)。
+      AudioManager.playSe(this, isFinal ? 'magic_explosion' : 'magic_dark');
       const color = isFinal ? '#ff4444' : '#ff8800';
       const nameText = this.add
         .text(width / 2, height / 2 - 10, this.primary.def.name, { fontSize: '22px', color, fontStyle: 'bold' })
